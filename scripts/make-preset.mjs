@@ -33,6 +33,24 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const PRESET_PATH = join(ROOT, 'cordis.patch.yml')
 /** The persona is zcode's, read in place: one copy, one file to edit. */
 export const PERSONA_FILE = join(ZCODE_ROOT, 'text', 'persona.md')
+/** This bundle's PTC section, appended to zcode's persona at generation time. */
+export const PTC_PERSONA_FILE = join(ROOT, 'text', 'persona-ptc.md')
+
+/**
+ * Compose the persona this preset ships: zcode's text, then the PTC section.
+ *
+ * The PTC half is appended rather than merged into zcode's file so editing zcode's
+ * persona stays a single-file operation and this bundle owns only what it changes.
+ * It is appended rather than prepended because the section explains how to call a
+ * tool, and the identity and its rules should be read first.
+ * @returns the complete persona text.
+ */
+export function composePersona() {
+  const base = readFileSync(PERSONA_FILE, 'utf8').replace(/\s+$/, '')
+  const ptc = readFileSync(PTC_PERSONA_FILE, 'utf8').replace(/\s+$/, '')
+  if (ptc.trim().length === 0) throw new Error('text/persona-ptc.md is empty')
+  return `${base}\n\n${ptc}`
+}
 
 /** Preset identity this bundle contributes. */
 export const PRESET = {
@@ -97,8 +115,7 @@ export function render(args) {
 
 const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(import.meta.filename)
 if (isMain) {
-  const persona = readFileSync(PERSONA_FILE, 'utf8')
-  if (persona.trim().length === 0) throw new Error('dsh-zcode/text/persona.md is empty')
+  const persona = composePersona()
   const { repo, file } = standardSource()
   const sourceText = readFileSync(file, 'utf8')
   const args = {
