@@ -62,17 +62,23 @@ export const PRESET = {
 }
 
 /**
- * The row this bundle adds after zcode's own.
+ * The rows this bundle adds after zcode's own.
  *
  * `zcode-ptc` calls `tools.presentAs('ptc')` on the preset's scope, which is the
  * whole point of this bundle. Appended last so every tool row it presents is
  * already registered when the presentation is declared.
+ *
+ * `zcode-ptc-lead` follows it: the lead decides whether to render by asking
+ * whether `run_code` is visible in the calling scope, so the presentation must
+ * already be in place when it is mounted.
  * @returns the appended indent-10 rows.
  */
 export function ptcRows() {
   return [
     '          - id: zcode-ptc',
     "            name: 'dsh-zcode-ptc'",
+    '          - id: zcode-ptc-lead',
+    "            name: 'dsh-zcode-ptc/lead'",
   ]
 }
 

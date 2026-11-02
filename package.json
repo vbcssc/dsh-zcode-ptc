@@ -6,6 +6,7 @@
   "main": "src/ptc.js",
   "exports": {
     ".": "./src/ptc.js",
+    "./lead": "./src/lead.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -23,6 +24,7 @@
     "preset": "node scripts/make-preset.mjs",
     "unit": "node scripts/unit-ptc.mjs",
     "verify": "node scripts/verify-mount.mjs",
-    "unit:toolorder": "node scripts/unit-toolorder.mjs"
+    "unit:toolorder": "node scripts/unit-toolorder.mjs",
+    "unit:lead": "node scripts/unit-lead.mjs"
   }
 }

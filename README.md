@@ -58,21 +58,34 @@ npm run preset
 ```
 
 生成器复用 `dsh-zcode-mode` 的生成器与 `layers.mjs`，只覆盖两处：preset 身份，以及末尾
-追加的 `zcode-ptc` 行。因此 zcode 的断言（persona 替换只动 `prefix:` 行、shell 门只动
+追加的两行。因此 zcode 的断言（persona 替换只动 `prefix:` 行、shell 门只动
 `disabled:` 行、loader tag 数不变、顶层行 id 不变）仍然全部执行。
 
-与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 3 处**：`id`、`name`/`description`、新增的
-`zcode-ptc` 行。多一处就说明生成器偏离了，应视为缺陷。
+与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 4 处**：`id`、`name`/`description`、新增的
+`zcode-ptc` 行、新增的 `zcode-ptc-lead` 行。除此之外只有 persona 正文和头部那行
+`persona text (N chars)` 统计会变。多一处就说明生成器偏离了，应视为缺陷。
+
+非 persona 的结构差异可以用这条命令复核（**应无输出**）：
+
+```sh
+diff ../dsh-zcode/cordis.patch.yml cordis.patch.yml \
+  | grep -E '[<>]' | grep -vE '^[<>][[:space:]]{4,}' | grep -v 'persona text'
+```
 
 ## 验证
 
 ```sh
-npm run unit     # 8 项：真实 tools 服务上的模式塌缩、作用域隔离、dispose 还原
-npm run verify   # 真装真起，读活注册表（需要可启动的 dsh 安装）
+npm run unit            # 8 项：模式塌缩、作用域隔离、dispose 还原
+npm run unit:lead       # 6 项：引导段的插入位置、native 下不渲染、dispose 后消失
+npm run unit:toolorder  # 7 项：toolOrder 与 PTC 的四行兼容矩阵
+npm run verify          # 真装真起，读活注册表（需要可启动的 dsh 安装）
 ```
 
 `unit` 不需要 dsh 安装。它证明四件事：`presentAs` 在 preset 作用域上被接受、装配出的
 工具表是 `run_code` 一个、同进程的另一个 preset 保持原生、dispose 后恢复默认。
+
+`unit:lead` 证明引导段排在 persona **之前**（这是它存在的全部理由：排在后面就等于没有），
+并且它同时早于 `tools:ptc-only`，一个引导段就能框住后面所有工具指导；native 作用域不渲染；dispose 后消失。
 
 `verify` 构建私有 home 并真实 boot，额外证明 bundle 能被装载、preset 能激活、
 persona 逐字保留。它需要 `DSH_INSTALL_ANCHOR` 或能被脚本查到的 dsh 安装；
