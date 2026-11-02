@@ -78,6 +78,45 @@ npm run verify   # 真装真起，读活注册表（需要可启动的 dsh 安�
 persona 逐字保留。它需要 `DSH_INSTALL_ANCHOR` 或能被脚本查到的 dsh 安装；
 dsh 装在 Electron `app.asar` 里时脚本查不到，此时跳过 `verify` 不影响其余结论。
 
+## 与 `toolOrder` 不兼容（必读）
+
+**本 preset 要求 profile 里没有任何点名原生工具的 `toolOrder`。** 否则每一轮都
+直接失败，模型一步都跑不了：
+
+```
+toolOrder lists unregistered tools "bash", "read", ... ; known tools: run_code
+```
+
+原因是两者作用域不同层：`toolOrder` 是 `system-prompt` 的**进程级**配置
+（`private readonly`，构造时解析一次），而 PTC 是**按 scope** 的呈现。PTC 下
+`wireSchemas` 把 `knownNames` 收缩成 `['run_code']`，于是 `orderTools` 校验时
+任何原生工具名都成了"未注册"。
+
+实测矩阵（同一进程内 native 与 PTC 两个 scope）：
+
+| `toolOrder` | native scope | PTC scope |
+|---|---|---|
+| `undefined` | ok | ok |
+| `['<unlisted-tools>']` | ok | ok |
+| `['bash', '<unlisted-tools>']` | ok | **抛错** |
+| `['run_code', '<unlisted-tools>']` | **抛错** | ok |
+
+只有一个进程里所有 scope 都用同一模式，才可能给出具体工具名。混合模式下必须用
+前两行那种模式无关的值。
+
+**已知会触发的插件：`dsh-codegraph-mcp`**。它往
+`~/.dsh/plugins/dsh-codegraph-mcp/cordis.patch.yml` 写了一份点名的 `toolOrder`。
+装了它，profile 里**所有** PTC preset 都会失效，包括官方「PTC 模式」。修法是改成
+只发 rest 项（放弃工具排序优先级，纯展示性）：
+
+```js
+return ok ? [rest] : undefined
+```
+
+注意插件自带的 patch 每次启动都会重新应用并覆盖 profile 层，所以改 profile 里的
+副本无效，必须改插件本体。完整分析见
+[docs/issue-toolorder-ptc.md](docs/issue-toolorder-ptc.md)。
+
 ## 已知边界
 
 - **Python PTC 后端在 Windows 上不可用。** `@deepseek-ai/dsh-experimental-ptc-runtime-python`

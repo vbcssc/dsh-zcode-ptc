@@ -22,6 +22,7 @@
   "scripts": {
     "preset": "node scripts/make-preset.mjs",
     "unit": "node scripts/unit-ptc.mjs",
-    "verify": "node scripts/verify-mount.mjs"
+    "verify": "node scripts/verify-mount.mjs",
+    "unit:toolorder": "node scripts/unit-toolorder.mjs"
   }
 }
