@@ -1,0 +1,27 @@
+{
+  "name": "dsh-zcode-ptc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/ptc.js",
+  "exports": {
+    ".": "./src/ptc.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "preset": "node scripts/make-preset.mjs",
+    "unit": "node scripts/unit-ptc.mjs",
+    "verify": "node scripts/verify-mount.mjs"
+  }
+}

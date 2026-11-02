@@ -1,0 +1,96 @@
+# dsh-zcode-ptc
+
+`dsh-zcode-mode` 的 PTC 呈现版本：persona、工具集、具名子代理、全部 `zcode-*` 行为插件
+**原样继承**，唯一差别是模型看到的工具表塌缩成单个 `run_code`。
+
+## 为什么要它
+
+模型写 Python/shell 时，内联代码要过两层转义：shell 一层（heredoc、引号），语言字面量
+再一层。每层都可能吃掉一个反斜杠，而且失败往往**静默**——写进文件的内容和模型以为的
+不一样，编译或运行到很后面才炸。
+
+PTC 模式下工具参数走 JSON，只有一层转义，模型写什么就是什么。
+
+## 它做了什么
+
+一行插件，调用 `tools.presentAs('ptc')`：
+
+```js
+export const inject = ['tools']
+export function apply(ctx) {
+  ctx.effect(() => ctx.tools.presentAs('ptc'), 'zcode-ptc: present tools through PTC')
+}
+```
+
+`presentAs` 要求**带作用域的上下文**，而 preset 的每一行都挂在同一个 `createScope` 键下，
+所以模式只覆盖加入本 preset 的 agent。同一进程里的其他 preset 仍是原生工具表。
+
+## 装配结果
+
+模型直接调用 `run_code`；其余工具在程序内以 `await tools.<name>(args)` 触达：
+
+```python
+out = await tools.bash({"command": "make -n build/jump_app.o"})
+print(out)
+```
+
+工具参数是 JSON，不经过 shell。
+
+## 安装
+
+```sh
+dsh plugin --profile web add file:D:/docker_and_big_models/开源仓库-分析区/dsh-zcode-ptc
+```
+
+进 Web 界面后在预设菜单选 **「ZCode PTC 模式」**。
+
+前置条件与 `dsh-zcode-mode` 相同（win32 需 profile 里已有直替 bash 执行器的 bundle）。
+另需 profile 挂载 PTC 运行时——`@deepseek-ai/dsh-base` 已带 `ptc-runtime-node`
+（TypeScript）。**本机不可用 Python 后端**：`ptc-runtime-python` 在 `win32` 上构造即抛
+（依赖 POSIX rlimit、fd-3、进程组信号），见下文。
+
+## 生成，不要手改
+
+`cordis.patch.yml` 由 `scripts/make-preset.mjs` 生成，**唯一写入者**：
+
+```sh
+npm run preset
+```
+
+生成器复用 `dsh-zcode-mode` 的生成器与 `layers.mjs`，只覆盖两处：preset 身份，以及末尾
+追加的 `zcode-ptc` 行。因此 zcode 的断言（persona 替换只动 `prefix:` 行、shell 门只动
+`disabled:` 行、loader tag 数不变、顶层行 id 不变）仍然全部执行。
+
+与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 3 处**：`id`、`name`/`description`、新增的
+`zcode-ptc` 行。多一处就说明生成器偏离了，应视为缺陷。
+
+## 验证
+
+```sh
+npm run unit     # 8 项：真实 tools 服务上的模式塌缩、作用域隔离、dispose 还原
+npm run verify   # 真装真起，读活注册表（需要可启动的 dsh 安装）
+```
+
+`unit` 不需要 dsh 安装。它证明四件事：`presentAs` 在 preset 作用域上被接受、装配出的
+工具表是 `run_code` 一个、同进程的另一个 preset 保持原生、dispose 后恢复默认。
+
+`verify` 构建私有 home 并真实 boot，额外证明 bundle 能被装载、preset 能激活、
+persona 逐字保留。它需要 `DSH_INSTALL_ANCHOR` 或能被脚本查到的 dsh 安装；
+dsh 装在 Electron `app.asar` 里时脚本查不到，此时跳过 `verify` 不影响其余结论。
+
+## 已知边界
+
+- **Python PTC 后端在 Windows 上不可用。** `@deepseek-ai/dsh-experimental-ptc-runtime-python`
+  在构造函数里直接拒绝 win32：
+
+  ```js
+  if (process.platform === 'win32') throw new Error(
+    'this backend requires a Unix platform (POSIX rlimits, fd-3 stdio, process-group signals)')
+  ```
+
+  本 bundle 因此按 TypeScript PTC 设计（`ptc-runtime-node`）。要 Python 编排，需要在
+  Unix 上运行，或另写一个 Windows 可行的后端。
+- **PTC 改变的是呈现方式，不是工具能力。** 模型不再能直接调 `bash`，必须先写程序。
+  这对一次性小命令是额外负担，对多步流程才是净收益。
+- **`run_code` 是保留名**，任何 bundle 都不能注册或遮蔽它。
+- **每次 `run_code` 是新进程**：变量和已导入模块不跨调用保留。
