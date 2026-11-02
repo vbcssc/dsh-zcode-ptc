@@ -117,6 +117,39 @@ return ok ? [rest] : undefined
 副本无效，必须改插件本体。完整分析见
 [docs/issue-toolorder-ptc.md](docs/issue-toolorder-ptc.md)。
 
+## win32 上必须用完全权限（本机前提）
+
+这一节只适用于 **Windows + Git Bash**。在 Unix 上 `workspace-write` 正常，
+跳过即可。
+
+在 win32 上 `workspace-write` 沙箱**起不来**，PTC 模式下每一步都失败：
+
+```
+允许本次操作使用 danger-full-access 权限：目标路径 D:/... 在工作区之外，且本机
+沙箱的 workspace-write 在授予工作区 ACL 时直接失败（SetNamedSecurityInfoW Win32 5），
+沙箱内连 pwd 都起不来，因此需要完整文件访问。
+```
+
+`Win32 5` 是 `ERROR_ACCESS_DENIED`：给工作目录授写 ACL 被拒，沙箱进程还没启动就死了。
+这不是 PTC 的问题，也不只影响 PTC——但 PTC 把多步文件操作都塞进 `run_code`，撞上的频率
+比直接调 `bash` 高得多。
+
+切到「完全权限」：输入框左侧的**访问模式**按钮 → 完全权限 → 勾选「我已了解风险，并愿意继续」。
+它的文案写明作用于**新会话**，是全局默认值，不是当前会话的一次性开关；已存在的会话
+各自记录着自己选的模式，不受影响。
+
+**为什么配置里写着 `defaultPreset: danger-full-access` 却仍可能不生效**：该字段是
+`volatile` 的，解析方式是
+
+```ts
+const defaultPreset = config.defaultPreset.get() ?? inferredDefault
+```
+
+`.get()` 意味着配置只提供初始值，运行时设置存储可以覆盖它。所以「配置文件对」和
+「实际是 workspace-write」并不矛盾——后者是被某次设置写入覆盖了。
+
+根治办法是修复工作目录 ACL，让 `workspace-write` 可用，而不是长期全局放开。
+
 ## 已知边界
 
 - **Python PTC 后端在 Windows 上不可用。** `@deepseek-ai/dsh-experimental-ptc-runtime-python`
