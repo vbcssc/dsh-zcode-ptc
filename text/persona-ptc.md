@@ -25,3 +25,48 @@ backslashes or quotes in the program as a literal rather than pre-escaping it fo
 shell. When you need a file written with an exact byte sequence, write it from the
 program and read it back to confirm, rather than trusting a command line to have
 carried the bytes intact.
+
+# Reading the rest of this prompt
+
+The sections above and below name tools directly — `read`, `write`, `edit`, `bash`,
+`subagent`, `todo_write`, `skill`, and others. **Read every one of those as an
+instruction about which tool to use, not about how to call it.** The how is always the
+same: `await tools.<name>(args)` inside a `run_code` program. A tool named in prose is
+never a tool you can call directly, and emitting such a call fails without reaching the
+tool.
+
+So when a rule says "use `read` for anything you intend to modify", it means the
+observed-state gate is satisfied by the `read` tool rather than by `cat` or `sed` —
+and in this mode you satisfy it with `await tools.read({ ... })`. The rule survives
+unchanged; only the call site moves inside your program.
+
+Two consequences worth planning around:
+
+- **Batch related calls in one program.** A sequence that would otherwise be five
+  round trips — read, read, edit, verify — is one program when nothing between them
+  depends on a decision you have not made yet. This is where the mode pays for itself.
+  Independent read-only calls may overlap under `Promise.all`; mutating calls run alone,
+  in submission order, so parallelism never reorders a write against another call.
+- **A failing tool call rejects; it does not end the program.** `ToolCallError` carries
+  `toolName` and a readable `message`, so wrap the calls whose failure you can act on
+  and keep going. Letting it escape ends the run and reports the error, which is the
+  right choice only when you genuinely cannot continue.
+- **Only what you print or return leaves the program.** Every intermediate result stays
+  out of the conversation, so `return` or `console.log` the values you actually need to
+  see — a program that computes the right answer silently and returns nothing looks
+  identical to one that failed to compute it at all.
+
+The program is the **body** of an async function, not a module. `import` and `export`
+statements are syntax errors there:
+
+```
+Error: code run failed (exception): 'import', and 'export' cannot be used outside of module code
+```
+
+Everything you need is already bound — the `tools` object declared in the SDK section,
+plus the language's ordinary globals. Reach for a tool before reaching for a library.
+The same restriction rules out `enum` and namespaces; type annotations are fine and are
+stripped before execution, so they cost nothing at runtime but also enforce nothing.
+
+
+
