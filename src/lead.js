@@ -47,7 +47,9 @@ export const SECTION_ORDER = -500
  */
 export const SECTION_TEXT = `In this mode you do not call tools directly. \`run_code\` is the only tool you can call, and every other tool is reached from inside the program you write for it: \`await tools.<name>(args)\`, with signatures in the SDK section below.
 
-Read every mention of a tool anywhere in this prompt — \`read\`, \`write\`, \`edit\`, \`bash\`, \`subagent\`, \`todo_write\`, and the rest — as naming WHICH tool to use, never HOW to call it. A call emitted for any name other than \`run_code\` fails without reaching the tool.`
+Read every mention of a tool anywhere in this prompt — \`read\`, \`write\`, \`edit\`, \`bash\`, \`subagent\`, \`todo_write\`, and the rest — as naming WHICH tool to use, never HOW to call it. A call emitted for any name other than \`run_code\` fails without reaching the tool.
+
+Two things the SDK section settles, so do not guess them: which argument fields a tool takes, and what its call resolves to. A tool declared with a string output resolves to the string, not to a \`{ stdout, stderr }\` record. \`run_code\` itself takes \`code\` and \`description\`, both required; omitting either fails the call before your program starts.`
 
 /**
  * Register the lead section for the mounting context's scope.

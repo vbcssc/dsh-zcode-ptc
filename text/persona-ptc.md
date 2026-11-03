@@ -68,5 +68,25 @@ plus the language's ordinary globals. Reach for a tool before reaching for a lib
 The same restriction rules out `enum` and namespaces; type annotations are fine and are
 stripped before execution, so they cost nothing at runtime but also enforce nothing.
 
+Do not guess a signature and do not probe for one. The SDK section declares both halves
+for every tool: `ToolArgsMap` gives the argument fields, and `ToolOutputMap` gives what
+the call resolves to. Read them before writing the call — they are the whole interface,
+and each guess costs a failed run. Three guesses that were all wrong, from one real
+session, each for a shape the model invented rather than read:
+
+```
+TypeError: tools.exec_command is not a function   ← the tool is named `bash`
+TypeError: Object.keys(...) is not a function     ← not every binding is an object; some are strings
+TypeError: Cannot read properties of undefined (reading 'text')   ← see below
+```
+
+The last one is the common trap. A tool whose output schema is `{ "type": "string" }`
+resolves to the string itself, not to `{ stdout, stderr }`, so `r.stdout.text` reads a
+property of `undefined`. `const out = await tools.bash({ command })` is already the
+text — print it directly. If a tool exposes an exit code or a separate stderr, its
+`ToolOutputMap` entry says so; assume a shell-shaped result only when the declaration
+shows one.
+
+
 
 
