@@ -87,6 +87,48 @@ text — print it directly. If a tool exposes an exit code or a separate stderr,
 `ToolOutputMap` entry says so; assume a shell-shaped result only when the declaration
 shows one.
 
+# Writing multi-line text
 
+Anything you pass as a string argument — a file body, a Markdown note, a config
+fragment, a commit message — is source code before it is a string. Quoting it wrongly
+is a syntax error, and the whole program fails to parse, so no tool runs at all:
 
+```
+Error: code run failed (exception): Expected ';', got 'numeric literal'
+Error: code run failed (exception): Expected ';', '}' or <eof>
+```
 
+Either message may appear depending on where the text breaks; the exact wording is the
+parser's, and neither one mentions quoting. Both come from Markdown written into a
+double-quoted string: `"..."` cannot span lines, so the string closes at the first
+newline and the rest of the prose — `**bold**`, `220/220`, bare numbers — is parsed as
+JavaScript operators.
+
+Use a template literal for anything with a line break in it:
+
+```js
+const notes = `# Session notes
+
+## Baseline
+FLASH **29716 B / 48 KB = 60.46%**, RAM 28360 B. Host tests 220/220.
+`
+await tools.write({ file_path: `${base}/.dsh/notes.md`, content: notes })
+```
+
+Newlines, `**`, `%`, `/`, and quotes are all literal there. Two characters are not:
+a backtick ends the string, and `${` starts an interpolation. When the text contains
+either — Markdown that quotes a shell command, a config with `${VAR}`, prose about
+template literals — build it from an array instead, where neither is special:
+
+```js
+const body = [
+  '使用 `read` 工具读取，不要用 cat。',
+  'Expanded path: ${HOME}/notes',
+].join('\n')
+```
+
+Resist hand-escaping a long block into a single-line quoted string. Every `\n`,
+`\"`, and `\\` you add by hand is a place the text can silently differ from what you
+meant, and the failure surfaces much later as wrong file contents rather than as an
+error. Writing the literal block and letting the language carry it is the entire point
+of sending arguments as JSON here.

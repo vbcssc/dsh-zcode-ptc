@@ -77,6 +77,7 @@ diff ../dsh-zcode/cordis.patch.yml cordis.patch.yml \
 ```sh
 npm run unit            # 8 项：模式塌缩、作用域隔离、dispose 还原
 npm run unit:lead       # 6 项：引导段的插入位置、native 下不渲染、dispose 后消失
+npm run unit:strings    # 9 项：persona 引号建议所依赖的解析行为
 npm run unit:toolorder  # 7 项：toolOrder 与 PTC 的四行兼容矩阵
 npm run verify          # 真装真起，读活注册表（需要可启动的 dsh 安装）
 ```
@@ -86,6 +87,11 @@ npm run verify          # 真装真起，读活注册表（需要可启动的 ds
 
 `unit:lead` 证明引导段排在 persona **之前**（这是它存在的全部理由：排在后面就等于没有），
 并且它同时早于 `tools:ptc-only`，一个引导段就能框住后面所有工具指导；native 作用域不渲染；dispose 后消失。
+
+`unit:strings` 用真实的 `stripTypeScriptTypes`、套上 `ptc-runtime-node` 同一个
+`async function __dsh_program__()` 包装，逐条断言 persona「多行文本用反引号、含反引号或
+`${` 时改用数组 join」这套建议的前提。它把提示词里的话钉在解析器的实际行为上：Node 升级
+若改变类型擦除行为，这个文件会失败，而不是让提示词悄悄变成错的。
 
 `verify` 构建私有 home 并真实 boot，额外证明 bundle 能被装载、preset 能激活、
 persona 逐字保留。它需要 `DSH_INSTALL_ANCHOR` 或能被脚本查到的 dsh 安装；

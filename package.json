@@ -25,6 +25,7 @@
     "unit": "node scripts/unit-ptc.mjs",
     "verify": "node scripts/verify-mount.mjs",
     "unit:toolorder": "node scripts/unit-toolorder.mjs",
-    "unit:lead": "node scripts/unit-lead.mjs"
+    "unit:lead": "node scripts/unit-lead.mjs",
+    "unit:strings": "node scripts/unit-strings.mjs"
   }
 }
