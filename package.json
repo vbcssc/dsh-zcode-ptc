@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/ptc.js",
     "./lead": "./src/lead.js",
+    "./team": "./src/team.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -26,6 +27,7 @@
     "verify": "node scripts/verify-mount.mjs",
     "unit:toolorder": "node scripts/unit-toolorder.mjs",
     "unit:lead": "node scripts/unit-lead.mjs",
+    "unit:team": "node scripts/unit-team.mjs",
     "unit:strings": "node scripts/unit-strings.mjs"
   }
 }

@@ -25,6 +25,12 @@ export function apply(ctx) {
 `presentAs` 要求**带作用域的上下文**，而 preset 的每一行都挂在同一个 `createScope` 键下，
 所以模式只覆盖加入本 preset 的 agent。同一进程里的其他 preset 仍是原生工具表。
 
+另外两行（`zcode-ptc-lead`、`zcode-ptc-team`）只往提示词里加段落，不改工具表：
+前者把「工具只能从 `run_code` 里调」提到 persona 之前，后者说明 Team 名册初始只有 Lead
+自己、要用 `spawn_teammate` 建人。两段都自门控，没挂对应能力的组合读不到它们：引导段看
+`run_code` 是否可见，建队段看 `agentTeams` 服务是否存在——PTC 下可见视图只剩 `run_code`，
+任何按工具可见性写的门控在这里恒为假，而服务正是那个工具的运行时前提。
+
 ## 装配结果
 
 模型直接调用 `run_code`；其余工具在程序内以 `await tools.<name>(args)` 触达：
@@ -58,12 +64,13 @@ npm run preset
 ```
 
 生成器复用 `dsh-zcode-mode` 的生成器与 `layers.mjs`，只覆盖两处：preset 身份，以及末尾
-追加的两行。因此 zcode 的断言（persona 替换只动 `prefix:` 行、shell 门只动
+追加的行。因此 zcode 的断言（persona 替换只动 `prefix:` 行、shell 门只动
 `disabled:` 行、loader tag 数不变、顶层行 id 不变）仍然全部执行。
 
-与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 4 处**：`id`、`name`/`description`、新增的
-`zcode-ptc` 行、新增的 `zcode-ptc-lead` 行。除此之外只有 persona 正文和头部那行
-`persona text (N chars)` 统计会变。多一处就说明生成器偏离了，应视为缺陷。
+与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 5 处**：`id`、`name`/`description`、新增的
+`zcode-ptc` 行、新增的 `zcode-ptc-lead` 行、新增的 `zcode-ptc-team` 行。除此之外只有
+persona 正文和头部那行 `persona text (N chars)` 统计会变。多一处就说明生成器偏离了，
+应视为缺陷。
 
 非 persona 的结构差异可以用这条命令复核（**应无输出**）：
 
@@ -77,6 +84,7 @@ diff ../dsh-zcode/cordis.patch.yml cordis.patch.yml \
 ```sh
 npm run unit            # 8 项：模式塌缩、作用域隔离、dispose 还原
 npm run unit:lead       # 6 项：引导段的插入位置、native 下不渲染、dispose 后消失
+npm run unit:team       # 6 项：建队段的插入位置、没有 Team 运行时不渲染、dispose 后消失
 npm run unit:strings    # 9 项：persona 引号建议所依赖的解析行为
 npm run unit:toolorder  # 7 项：toolOrder 与 PTC 的四行兼容矩阵
 npm run verify          # 真装真起，读活注册表（需要可启动的 dsh 安装）
@@ -87,6 +95,11 @@ npm run verify          # 真装真起，读活注册表（需要可启动的 ds
 
 `unit:lead` 证明引导段排在 persona **之前**（这是它存在的全部理由：排在后面就等于没有），
 并且它同时早于 `tools:ptc-only`，一个引导段就能框住后面所有工具指导；native 作用域不渲染；dispose 后消失。
+
+`unit:team` 证明建队段同样排在 persona 之前、但排在引导段之后，因此「工具只能从 `run_code`
+里调」这条框架先立，再讲怎么建队。它还覆盖门控：`agentTeams` 服务不在时不渲染——对一个
+没有建队能力的模型说「用 `spawn_teammate` 建人」，与它原本的错误（空名册被读成「没有队友」）
+属于同一类缺陷，只是方向相反。
 
 `unit:strings` 用真实的 `stripTypeScriptTypes`、套上 `ptc-runtime-node` 同一个
 `async function __dsh_program__()` 包装，逐条断言 persona「多行文本用反引号、含反引号或

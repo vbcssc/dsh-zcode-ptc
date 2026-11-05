@@ -71,6 +71,13 @@ export const PRESET = {
  * `zcode-ptc-lead` follows it: the lead decides whether to render by asking
  * whether `run_code` is visible in the calling scope, so the presentation must
  * already be in place when it is mounted.
+ *
+ * `zcode-ptc-team` states that the Lead builds its own roster. The Team policy
+ * text covers coordinating members but never says a fresh roster contains only
+ * the Lead and that `spawn_teammate` creates the rest, so a Lead reads an empty
+ * `list_agents` as "I am alone" and does every scope itself. It gates on
+ * `spawn_teammate` in the same way, so a composition without the Team plugin is
+ * never told to call a tool it does not have.
  * @returns the appended indent-10 rows.
  */
 export function ptcRows() {
@@ -79,6 +86,8 @@ export function ptcRows() {
     "            name: 'dsh-zcode-ptc'",
     '          - id: zcode-ptc-lead',
     "            name: 'dsh-zcode-ptc/lead'",
+    '          - id: zcode-ptc-team',
+    "            name: 'dsh-zcode-ptc/team'",
   ]
 }
 
