@@ -1,12 +1,13 @@
 # GENERATED — do not hand-edit. The only writer is `npm run preset`
 #   persona text : text/persona.md (28124 chars)
-#   derived from : standard.patch.yml @ D:\docker_and_big_models\开源仓库-分析区\deepseek-harness (r1f81c047fc)
-#   source sha256: 0d398d2a6872a73a106cb3bd19303ecccf1637e1fcad4d0bf9d8a72d2c2c68f5
+#   derived from : standard.patch.yml @ D:\docker_and_big_models\开源仓库-分析区\deepseek-harness (r66491b05e3)
+#   source sha256: 3006cc3780cddaa7fb0089e5854e6bbef4409cf1d425930fd835226b95660afd
 #
 # The child list is standard's list with these changes: the persona
 # `prefix:` line carries the persona text, the two shell `disabled:` gates are
 # inverted (bash mounted on every platform, pwsh on none — see SHELL_GATE), the
 # tool-schedule is disabled (see DISABLED_TOOLS),
+# tool-plugin-manager is forced off against standard's conditional gate (see FORCED_OFF_ROWS),
 # the named subagent rows are inserted inside
 # the delegation group, and this bundle's own plugin rows are appended at the end.
 # The bundle-patch format offers no inheritance and no deep merge, so the whole list
@@ -322,6 +323,9 @@
             disabled: true
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              # Set false to drop the apply_patch tool beside edit.
+              applyPatch: false
           - id: tool-fs-search
             name: '@deepseek-ai/dsh-tool-fs-search'
             config:
@@ -385,14 +389,13 @@
             config:
               - id: tool-subagent-control
                 name: '@deepseek-ai/dsh-tool-subagent-control'
-              - id: tool-subagent-list-agents
-                name: '@deepseek-ai/dsh-tool-subagent-control/list-agents'
               - id: tool-subagent
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
                   provider: spawn
                   toolName: subagent
-                  modelSelectionSettings: true
+                  modelSelection: true
+                  modelDiscovery: true
               - id: tool-subagent-fork
                 name: '@deepseek-ai/dsh-tool-subagent'
                 config:
@@ -451,10 +454,8 @@
             name: 'dsh-zcode-mode/verification-guard'
           - id: zcode-record-nudge
             name: 'dsh-zcode-mode/record-nudge'
-          - id: zcode-ptc
-            name: 'dsh-zcode-ptc'
+          - id: tool-executor-ptc
+            name: '@deepseek-ai/dsh-tool-executor-ptc'
           - id: zcode-ptc-lead
             name: 'dsh-zcode-ptc/lead'
-          - id: zcode-ptc-team
-            name: 'dsh-zcode-ptc/team'
 

@@ -64,30 +64,29 @@ export const PRESET = {
 /**
  * The rows this bundle adds after zcode's own.
  *
- * `zcode-ptc` calls `tools.presentAs('ptc')` on the preset's scope, which is the
- * whole point of this bundle. Appended last so every tool row it presents is
- * already registered when the presentation is declared.
+ * `tool-executor-ptc` is what makes this preset PTC. DSH 0.2.2 replaced
+ * `tools.presentAs(mode)` with a per-scope executor provider: the presentation is
+ * selected by mounting the harness executor row in this preset's own child list,
+ * while `@deepseek-ai/dsh-bundle-base` declares the same row `disabled: true` for
+ * every scope that does not. Appended after the tool rows so everything it
+ * presents is registered first.
  *
  * `zcode-ptc-lead` follows it: the lead decides whether to render by asking
  * whether `run_code` is visible in the calling scope, so the presentation must
  * already be in place when it is mounted.
  *
- * `zcode-ptc-team` states that the Lead builds its own roster. The Team policy
- * text covers coordinating members but never says a fresh roster contains only
- * the Lead and that `spawn_teammate` creates the rest, so a Lead reads an empty
- * `list_agents` as "I am alone" and does every scope itself. It gates on
- * `spawn_teammate` in the same way, so a composition without the Team plugin is
- * never told to call a tool it does not have.
+ * No Team prompt text is appended here. `dsh-agent-team-tools` gives
+ * `team:formation` and `team:brief` to the presets listed in its `activePresets`,
+ * and a second copy in this preset would be one more place for the roster rule to
+ * drift from the tools that enforce it.
  * @returns the appended indent-10 rows.
  */
 export function ptcRows() {
   return [
-    '          - id: zcode-ptc',
-    "            name: 'dsh-zcode-ptc'",
+    '          - id: tool-executor-ptc',
+    "            name: '@deepseek-ai/dsh-tool-executor-ptc'",
     '          - id: zcode-ptc-lead',
     "            name: 'dsh-zcode-ptc/lead'",
-    '          - id: zcode-ptc-team',
-    "            name: 'dsh-zcode-ptc/team'",
   ]
 }
 

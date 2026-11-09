@@ -54,10 +54,12 @@ Two things the SDK section settles, so do not guess them: which argument fields 
 /**
  * Register the lead section for the mounting context's scope.
  *
- * The section renders only where PTC is the effective presentation, decided by
- * `run_code`'s presence in that scope's tool view: `view()` inserts it for every
- * non-native scope and withholds it from native ones, so its presence is exactly
- * the condition the executor denies by.
+ * The section renders only where PTC is the effective presentation. DSH 0.2.2
+ * moved the `run_code` transport out of the tool registry and onto the selected
+ * executor, so the older probe (`view()` contains `run_code`) no longer reports
+ * it. The selected executor's `describe()` result is the authoritative answer:
+ * the PTC executor advertises exactly `run_code`, the native executor advertises
+ * the registered tool names.
  * @param ctx - the plugin context; its scope decides which presets are affected.
  */
 export function apply(ctx) {
@@ -66,7 +68,27 @@ export function apply(ctx) {
       name: SECTION_NAME,
       order: SECTION_ORDER,
       interpolate: false,
-      text: (context) => scope.tools.get('run_code', context?.scope) === undefined ? '' : SECTION_TEXT,
+      text: (context) => presentsThroughRunCode(scope.tools, context?.scope) ? SECTION_TEXT : '',
     }), 'zcode-ptc-lead: state the calling convention before the persona')
   })
+}
+
+/**
+ * Whether the scope's selected executor presents tools through `run_code`.
+ *
+ * Fails closed: an unselected executor means this preset's PTC mount has not
+ * activated, and a section claiming a convention the deployment is not using
+ * would be worse than no section.
+ * @param tools - the tools registry to read the scope's executor from.
+ * @param scope - viewing scope, or `undefined` for the deployment default.
+ * @returns whether `run_code` is the only directly callable tool.
+ */
+function presentsThroughRunCode(tools, scope) {
+  let executor
+  try {
+    executor = tools.selectExecutor(scope)
+  } catch {
+    return false
+  }
+  return executor.describe([]).knownNames?.includes('run_code') === true
 }

@@ -13,23 +13,29 @@ PTC 模式下工具参数走 JSON，只有一层转义，模型写什么就是�
 
 ## 它做了什么
 
-一行插件，调用 `tools.presentAs('ptc')`：
+preset 的插件子列表里多一行，把 PTC 执行器挂进这个作用域：
 
-```js
-export const inject = ['tools']
-export function apply(ctx) {
-  ctx.effect(() => ctx.tools.presentAs('ptc'), 'zcode-ptc: present tools through PTC')
-}
+```yaml
+          - id: tool-executor-ptc
+            name: '@deepseek-ai/dsh-tool-executor-ptc'
+          - id: zcode-ptc-lead
+            name: 'dsh-zcode-ptc/lead'
 ```
 
-`presentAs` 要求**带作用域的上下文**，而 preset 的每一行都挂在同一个 `createScope` 键下，
-所以模式只覆盖加入本 preset 的 agent。同一进程里的其他 preset 仍是原生工具表。
+DSH 0.2.2 取消了 `tools.presentAs(mode)`，改成**按作用域选执行器**：`@deepseek-ai/dsh-bundle-base`
+为每个作用域声明了两行执行器，`tool-executor-native` 生效、`tool-executor-ptc` 带 `disabled: true`。
+preset 在自己的子列表里重新挂一次 `tool-executor-ptc`，这个作用域的工具表就塌缩成单个 `run_code`；
+同一进程里的其他 preset 仍是原生工具表。
 
-另外两行（`zcode-ptc-lead`、`zcode-ptc-team`）只往提示词里加段落，不改工具表：
-前者把「工具只能从 `run_code` 里调」提到 persona 之前，后者说明 Team 名册初始只有 Lead
-自己、要用 `spawn_teammate` 建人。两段都自门控，没挂对应能力的组合读不到它们：引导段看
-`run_code` 是否可见，建队段看 `agentTeams` 服务是否存在——PTC 下可见视图只剩 `run_code`，
-任何按工具可见性写的门控在这里恒为假，而服务正是那个工具的运行时前提。
+`src/ptc.js` 因此是**没有挂载**的空插件：0.2.2 之后它不再声明任何呈现，只作为本包对 preset 级
+微调的稳定扩展点存在。
+
+另一行（`zcode-ptc-lead`）只往提示词里加段落，不改工具表：它把「工具只能从 `run_code` 里调」
+提到 persona 之前，并自门控——`run_code` 不可见的组合读不到它。PTC 下可见视图只剩
+`run_code`，任何按工具可见性写的门控在这里恒为假。
+
+Team 提示词**不在本包里**：`dsh-agent-team-tools` 通过 `activePresets` 给 `zcode-ptc-team`
+提供 `team:formation` 与 `team:brief`，本包再放一份就是同一条规则的第二处，迟早与工具漂移。
 
 ## 装配结果
 
@@ -67,8 +73,8 @@ npm run preset
 追加的行。因此 zcode 的断言（persona 替换只动 `prefix:` 行、shell 门只动
 `disabled:` 行、loader tag 数不变、顶层行 id 不变）仍然全部执行。
 
-与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 5 处**：`id`、`name`/`description`、新增的
-`zcode-ptc` 行、新增的 `zcode-ptc-lead` 行、新增的 `zcode-ptc-team` 行。除此之外只有
+与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 4 处**：`id`、`name`/`description`、新增的
+`tool-executor-ptc` 行、新增的 `zcode-ptc-lead` 行。除此之外只有
 persona 正文和头部那行 `persona text (N chars)` 统计会变。多一处就说明生成器偏离了，
 应视为缺陷。
 
@@ -84,22 +90,22 @@ diff ../dsh-zcode/cordis.patch.yml cordis.patch.yml \
 ```sh
 npm run unit            # 8 项：模式塌缩、作用域隔离、dispose 还原
 npm run unit:lead       # 6 项：引导段的插入位置、native 下不渲染、dispose 后消失
-npm run unit:team       # 6 项：建队段的插入位置、没有 Team 运行时不渲染、dispose 后消失
 npm run unit:strings    # 9 项：persona 引号建议所依赖的解析行为
 npm run unit:toolorder  # 7 项：toolOrder 与 PTC 的四行兼容矩阵
 npm run verify          # 真装真起，读活注册表（需要可启动的 dsh 安装）
 ```
 
-`unit` 不需要 dsh 安装。它证明四件事：`presentAs` 在 preset 作用域上被接受、装配出的
+`unit` 不需要 dsh 安装，但它写于 0.2.2 之前（断言的对象是已被移除的 `tools.presentAs`），当前 4/8
+失败，**待按执行器模型重写**：需要证明的事实变成「挂了 `tool-executor-ptc` 的作用域只暴露
+`run_code`、没挂的作用域保持原生、dispose 后恢复」。原文说的是：装配出的
 工具表是 `run_code` 一个、同进程的另一个 preset 保持原生、dispose 后恢复默认。
 
 `unit:lead` 证明引导段排在 persona **之前**（这是它存在的全部理由：排在后面就等于没有），
 并且它同时早于 `tools:ptc-only`，一个引导段就能框住后面所有工具指导；native 作用域不渲染；dispose 后消失。
 
-`unit:team` 证明建队段同样排在 persona 之前、但排在引导段之后，因此「工具只能从 `run_code`
-里调」这条框架先立，再讲怎么建队。它还覆盖门控：`agentTeams` 服务不在时不渲染——对一个
-没有建队能力的模型说「用 `spawn_teammate` 建人」，与它原本的错误（空名册被读成「没有队友」）
-属于同一类缺陷，只是方向相反。
+建队段与它的 6 项单测已撤（2026-11-09）：那段文字移交给 `dsh-agent-team-tools`，由它按
+`activePresets` 只发给 `zcode-ptc-team`。本包不再有 `src/team.js`，`npm run check` 也新增了
+一条反向断言：patch 里不得出现 `dsh-zcode-ptc/team` 行。
 
 `unit:strings` 用真实的 `stripTypeScriptTypes`、套上 `ptc-runtime-node` 同一个
 `async function __dsh_program__()` 包装，逐条断言 persona「多行文本用反引号、含反引号或
