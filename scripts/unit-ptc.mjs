@@ -1,22 +1,32 @@
 #!/usr/bin/env node
 /**
- * unit-ptc.mjs — prove `presentAs('ptc')` reaches a real tools service from a
- * preset-scoped row, and stays inside that scope.
+ * unit-ptc.mjs — prove that mounting the PTC executor in a preset's own row list
+ * makes that scope present `run_code` alone, and leaves every other scope native.
  *
- * `make-preset.mjs` proves the patch text. That is necessary and not sufficient:
- * the whole design rests on runtime facts only a real service settles —
+ * DSH 0.2.2 replaced `tools.presentAs(mode)` with a per-scope executor provider
+ * (commit 455686626d, "separate scoped executors from tool registration"). A
+ * composition now picks its presentation by mounting an executor plugin whose
+ * `apply` is `ctx.tools.setExecutor(...)`; `setExecutor` keys the record by the
+ * MOUNTING context's scope, so a row mounted inside a preset is a preset-scoped
+ * selection and `selectExecutor` walks the scope chain to the nearest one.
  *
- *   1. a row mounted under a preset's `createScope` key has a scoped context, so
- *      `tools.presentAs()` is accepted there (it throws on an unscoped context);
- *   2. the mode is visible to agents joined to THAT scope;
+ * Four runtime facts only a real service settles, and which this file therefore
+ * asserts instead of the patch text:
+ *
+ *   1. the reserved transport is NOT registered — `tools.view()` shows the same
+ *      native tools in every scope, because `run_code` lives on the executor and
+ *      is deliberately kept out of the registry and its restrictions;
+ *   2. what the model sees is `assemble()`, which asks the SELECTED executor for
+ *      its schemas — so the collapse must be asserted on the assembly and not on
+ *      `view()`, which is the raw registration projection;
  *   3. a second preset in the same process keeps the deployment default;
- *   4. disposing the row restores the default, so a retired preset leaves no
- *      standing mode behind.
+ *   4. unloading the row leaves that scope's selection unavailable until it is
+ *      replaced, and two executors in one scope is an error rather than last-wins.
  *
  * No dsh boot, no DSH_HOME, no native binding. Note the scoped `dsh-scope` import:
  * the service carries its own copy, and asking the repo-root one for a scope key
  * silently returns `undefined` — which would register into the global layer and
- * make cases 3 and 4 pass for the wrong reason.
+ * make the second-preset case pass for the wrong reason.
  */
 
 import assert from 'node:assert/strict'
@@ -27,8 +37,10 @@ import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { PtcRuntime as PtcRuntimeBase } from '@deepseek-ai/dsh-ptc-runtime'
 import Tools from '@deepseek-ai/dsh-tools'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
 
-import { apply } from '../src/ptc.js'
+import { apply as ptcRow } from '../src/ptc.js'
 
 /** Resolve a package specifier from this project. */
 function requireResolve(specifier) {
@@ -64,28 +76,29 @@ async function test(label, body) {
 /**
  * A stub runtime whose only job is to answer the seam's questions.
  *
- * The service name comes from the class name, so it must be `PtcRuntime` — any
- * other name registers under a different key and `tools` keeps reporting "requires
- * a PTC runtime". It extends the shipped base class rather than duck-typing so a
+ * The service key is fixed by the base class (`super(ctx, 'ptcRuntime')`), not
+ * derived from this class's name, so any name works — `PtcRuntime` is kept only
+ * because it reads well. It extends the shipped base rather than duck-typing so a
  * change to the seam's abstract surface fails here instead of at boot.
+ * @param {string} language SDK renderer to select; must be one the executor knows
+ * @returns a plugin class registering `ctx.ptcRuntime`
  */
 function stubRuntime(language = 'typescript') {
   return class PtcRuntime extends PtcRuntimeBase {
     language = language
     isolation = 'process'
-    get programFormat() { return 'function-body' }
     get executionInstructions() { return 'stub' }
-    get sandboxMode() { return 'workspace-write' }
     async run() { return { output: '', logs: [] } }
   }
 }
 
 /**
- * Mount a tools service plus one preset scope that optionally carries this row.
- * @param {object} options - whether to attach this plugin and whether to mount a runtime
- * @returns the root context, the preset scope key, and the preset scope handle
+ * Mount a tools service plus one preset scope, with the deployment default at the
+ * root and optionally an executor row inside the preset.
+ * @param {object} options - which row (if any) the preset carries, and whether a runtime exists
+ * @returns the root context, the preset scope key, and the preset handle
  */
-async function harness({ attach, runtime }) {
+async function harness({ row = 'none', runtime = true } = {}) {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools, {})
@@ -97,92 +110,123 @@ async function harness({ attach, runtime }) {
     execute: async () => ({ content: [] }),
   })
   if (runtime) await ctx.plugin(stubRuntime(), {})
+  await ctx.plugin(NativeExecutor)
   let preset
   await ctx.plugin(Object.assign((inner) => {
     preset = createScope(inner, { name: 'preset-under-test' })
   }, { inject: ['tools'] }))
-  if (attach) await preset.ctx.plugin(Object.assign(apply, { inject: ['tools'] }))
+  if (row === 'ptc') await preset.ctx.plugin(PtcExecutor)
+  if (row === 'self') await preset.ctx.plugin(Object.assign(ptcRow, { inject: ['tools'] }))
   return { ctx, key: scopeOf(preset.ctx), preset }
 }
 
 /**
- * The tool names one scope's model would see.
+ * The tool names one scope's model would be offered, i.e. what assembly feeds it.
  * @param {object} ctx - the root context
  * @param {object|undefined} scope - the viewing scope key
- * @returns the visible tool names
+ * @returns the offered tool names
  */
-function visibleNames(ctx, scope) {
+async function offeredNames(ctx, scope) {
+  const assembly = await ctx.systemPrompt.assemble({ scope })
+  return (assembly.tools ?? []).map(schema => schema.name)
+}
+
+/**
+ * The tool names registered into one scope's registry — no executor involved.
+ * @param {object} ctx - the root context
+ * @param {object|undefined} scope - the viewing scope key
+ * @returns the registered tool names
+ */
+function registeredNames(ctx, scope) {
   return ctx.tools.view(scope).visible.keys().toArray()
 }
 
-await test('with no row, the scope keeps the native tool list', async () => {
-  const { ctx, key } = await harness({ attach: false, runtime: true })
-  const names = visibleNames(ctx, key)
-  assert.ok(names.includes('bash'), `bash should be visible, got ${names.join(',')}`)
-  assert.ok(!names.includes('run_code'), 'run_code must not appear in native mode')
+const UNAVAILABLE = /selected tool executor is unavailable/
+
+await test('a composition that mounts no executor cannot assemble at all', async () => {
+  // This is the 0.2.2 replacement for the old "presentAs on an unscoped context
+  // throws": the failure is no longer at declaration time but at assembly, which
+  // is why every composition has to mount an executor.
+  const ctx = new Context()
+  await ctx.plugin(SystemPrompt, {})
+  await ctx.plugin(Tools, {})
+  await assert.rejects(() => ctx.systemPrompt.assemble({ scope: undefined }), UNAVAILABLE)
 })
 
-await test('the row adds run_code to the scope, keeping the program-callable tools', async () => {
-  const { ctx, key } = await harness({ attach: true, runtime: true })
-  const names = visibleNames(ctx, key)
-  // `view` appends the transport; the other tools stay in the SDK declaration the
-  // model calls from inside the program. The direct-call collapse lives in
-  // `resolve`, which the next case covers.
-  assert.ok(names.includes('run_code'), `run_code should be visible, got ${names.join(',')}`)
-  assert.ok(names.includes('bash'), `bash stays reachable from the program, got ${names.join(',')}`)
+await test('the deployment-root native executor is what a plain scope assembles', async () => {
+  const { ctx, key } = await harness({ row: 'none' })
+  const names = await offeredNames(ctx, key)
+  assert.ok(names.includes('bash'), `bash should be offered, got ${names.join(',')}`)
+  assert.ok(!names.includes('run_code'), 'run_code must not be offered natively')
 })
 
-await test('a second preset keeps the native list', async () => {
-  const { ctx } = await harness({ attach: true, runtime: true })
+await test('this package\'s own row still selects nothing — the executor row does', async () => {
+  // `src/ptc.js` is the package's stable extension point and stays a no-op: the
+  // presentation is chosen by the patch's executor row, not by this plugin. If it
+  // ever started selecting, this case fails and the doc comment is a lie.
+  const { ctx, key } = await harness({ row: 'self' })
+  const names = await offeredNames(ctx, key)
+  assert.ok(names.includes('bash'), `bash should stay offered, got ${names.join(',')}`)
+  assert.ok(!names.includes('run_code'), 'run_code must not appear from this row')
+})
+
+await test('mounting the PTC executor in a preset collapses that preset to run_code', async () => {
+  const { ctx, key, preset } = await harness({ row: 'ptc' })
+  const names = await offeredNames(ctx, key)
+  assert.deepEqual(names, ['run_code'])
+  // The transport is executor-owned on purpose, so the registry must NOT have it:
+  // that keeps it outside every restriction a registered tool would inherit.
+  const registered = registeredNames(ctx, key)
+  assert.ok(!registered.includes('run_code'), `run_code must stay unregistered, got ${registered.join(',')}`)
+  assert.ok(registered.includes('bash'), `bash stays registered for the program, got ${registered.join(',')}`)
+  const assembly = await ctx.systemPrompt.assemble({ scope: key })
+  const sections = (assembly.sections ?? []).map(section => section.name)
+  assert.ok(sections.includes('tools:ptc-only'), `PTC-only instruction missing, got ${sections.join(',')}`)
+  assert.ok(sections.includes('tools:sdk'), `SDK section missing, got ${sections.join(',')}`)
+  assert.ok(preset !== undefined && key !== undefined, 'the row must land in the preset scope')
+})
+
+await test('a second preset in the same process keeps the native default', async () => {
+  const { ctx } = await harness({ row: 'ptc' })
   let other
   await ctx.plugin(Object.assign((inner) => {
     other = createScope(inner, { name: 'other-preset' })
   }, { inject: ['tools'] }))
-  const names = visibleNames(ctx, scopeOf(other.ctx))
+  const names = await offeredNames(ctx, scopeOf(other.ctx))
   assert.ok(names.includes('bash'), `other preset should stay native, got ${names.join(',')}`)
   assert.ok(!names.includes('run_code'), 'run_code must not leak into another preset')
 })
 
-await test('disposing the preset restores the default', async () => {
-  const { ctx, key, preset } = await harness({ attach: true, runtime: true })
-  assert.ok(visibleNames(ctx, key).includes('run_code'), 'run_code should be visible while mounted')
-  await preset.dispose()
-  const names = visibleNames(ctx, undefined)
-  assert.ok(!names.includes('run_code'), `default should be native again, got ${names.join(',')}`)
-  assert.ok(names.includes('bash'), `bash should remain, got ${names.join(',')}`)
+await test('unloading the row leaves that scope unavailable until it is replaced', async () => {
+  const { ctx, key, preset } = await harness({ row: 'none' })
+  const fork = await preset.ctx.plugin(PtcExecutor)
+  assert.deepEqual(await offeredNames(ctx, key), ['run_code'])
+  await fork.dispose()
+  // Documented cost of the provider model: the record stays, its executor is gone.
+  await assert.rejects(() => ctx.systemPrompt.assemble({ scope: key }), UNAVAILABLE)
+  // The deployment default is untouched, so retiring a preset row cannot break
+  // the rest of the process.
+  const names = await offeredNames(ctx, undefined)
+  assert.ok(names.includes('bash'), `the root default must survive, got ${names.join(',')}`)
+  assert.ok(!names.includes('run_code'), `the root default must stay native, got ${names.join(',')}`)
 })
 
-await test('the row without a mounted runtime still registers and leaves native mode readable', async () => {
-  // Assembly is what requires a runtime; declaring the mode must not. A deployment
-  // that mounts the runtime later must not be broken by this row loading first.
-  const { ctx, key } = await harness({ attach: true, runtime: false })
-  assert.ok(visibleNames(ctx, key).includes('run_code'), 'the transport must still be declared')
-})
-
-await test('presentAs on an unscoped context throws, which is why this is a row', async () => {
+await test('two executors in one scope is an error, not last-wins', async () => {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools, {})
-  assert.throws(() => ctx.tools.presentAs('ptc'), /requires a scoped context/)
+  ctx.tools.setExecutor({ sections: [] })
+  assert.throws(() => ctx.tools.setExecutor({ sections: [] }), /Only one tool executor/)
 })
 
-await test('under PTC the assembled prompt offers run_code alone', async () => {
-  // The collapse that matters is `wireSchemas`, which is what assembly feeds the
-  // model: it filters the visible set down to the transport. `tools.schemas()` is
-  // the raw projection and deliberately keeps every visible tool, so asserting on
-  // it would test the wrong function.
-  const { ctx, key } = await harness({ attach: true, runtime: true })
-  const assembly = await ctx.systemPrompt.assemble({ scope: key })
-  const names = (assembly.tools ?? []).map(schema => schema.name)
-  assert.deepEqual(names, ['run_code'])
-})
-
-await test('a native scope still gets the full tool list', async () => {
-  const { ctx, key } = await harness({ attach: false, runtime: true })
-  const assembly = await ctx.systemPrompt.assemble({ scope: key })
-  const names = (assembly.tools ?? []).map(schema => schema.name)
-  assert.ok(names.includes('bash'), `bash should be offered, got ${names.join(',')}`)
-  assert.ok(!names.includes('run_code'), 'run_code must not be offered natively')
+await test('without a ptcRuntime the PTC row stays dormant and the scope keeps native', async () => {
+  // The executor injects `ptcRuntime`, so a deployment that mounts the row before
+  // (or without) a runtime must keep working natively rather than half-applying:
+  // the SDK renderer choice cannot be made without the runtime's language.
+  const { ctx, key } = await harness({ row: 'ptc', runtime: false })
+  const names = await offeredNames(ctx, key)
+  assert.ok(names.includes('bash'), `the scope should stay native, got ${names.join(',')}`)
+  assert.ok(!names.includes('run_code'), `run_code must stay dormant, got ${names.join(',')}`)
 })
 
 process.stdout.write(`\n${passed} passed, ${failures.length} failed\n`)

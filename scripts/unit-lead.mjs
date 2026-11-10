@@ -23,7 +23,8 @@ import { PtcRuntime as PtcRuntimeBase } from '@deepseek-ai/dsh-ptc-runtime'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
 
-import { apply } from '../src/ptc.js'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
 import { SECTION_NAME, SECTION_TEXT, apply as applyLead } from '../src/lead.js'
 
 /** Resolve a package specifier from this project. */
@@ -81,6 +82,7 @@ async function harness({ ptc }) {
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(Tools, {})
   await ctx.plugin(stubRuntime(), {})
+  await ctx.plugin(NativeExecutor)
   ctx.tools.register({
     name: 'bash',
     description: 'Run a shell command.',
@@ -103,7 +105,7 @@ async function harness({ ptc }) {
       text: PERSONA,
     }))
   }, { inject: ['systemPrompt'] }))
-  if (ptc) await preset.ctx.plugin(Object.assign(apply, { inject: ['tools'] }))
+  if (ptc) await preset.ctx.plugin(PtcExecutor)
   const lead = await preset.ctx.plugin(Object.assign(applyLead, { inject: ['systemPrompt', 'tools'] }))
   return { ctx, key: scopeOf(preset.ctx), lead }
 }

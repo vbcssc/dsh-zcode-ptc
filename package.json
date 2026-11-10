@@ -20,6 +20,13 @@
     "cordis.patch.yml",
     "README.md"
   ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-ptc-runtime": ">=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-system-prompt": ">=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-tool-executor-ptc": ">=0.2.2-rc.1 <0.3.0-0"
+  },
   "scripts": {
     "preset": "node scripts/make-preset.mjs",
     "check": "node scripts/check-patch.mjs",

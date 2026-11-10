@@ -5,8 +5,9 @@
  * `toolOrder` lives on `@deepseek-ai/dsh-system-prompt` and is therefore
  * PROCESS-GLOBAL, while the tool presentation mode is per SCOPE. The two meet in
  * `orderTools`, which validates every configured name against the provider's
- * `knownNames` — and `wireSchemas` reports a different `knownNames` per mode:
- * every registered name under `native`, only `run_code` under `ptc`.
+ * `knownNames` — and since 0.2.2 that set comes from the scope's selected
+ * executor `describe()`: the native executor advertises every registered name,
+ * the PTC executor only `run_code`.
  *
  * The consequence, asserted here rather than described, is that one config cannot
  * be valid for both modes in one process. This script exists so a future change to
@@ -23,7 +24,8 @@ import { PtcRuntime as PtcRuntimeBase } from '@deepseek-ai/dsh-ptc-runtime'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
 
-import { apply } from '../src/ptc.js'
+import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
 
 const { createScope, scopeOf } = await import(
   pathToFileURL(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-scope')).href
@@ -73,6 +75,7 @@ async function harness({ toolOrder, ptc }) {
   await ctx.plugin(SystemPrompt, toolOrder === undefined ? {} : { toolOrder })
   await ctx.plugin(Tools, {})
   await ctx.plugin(stubRuntime(), {})
+  await ctx.plugin(NativeExecutor)
   ctx.tools.register({
     name: 'bash',
     description: 'Run a shell command.',
@@ -84,7 +87,7 @@ async function harness({ toolOrder, ptc }) {
   await ctx.plugin(Object.assign((inner) => {
     preset = createScope(inner, { name: 'preset-under-test' })
   }, { inject: ['tools'] }))
-  if (ptc) await preset.ctx.plugin(Object.assign(apply, { inject: ['tools'] }))
+  if (ptc) await preset.ctx.plugin(PtcExecutor)
   return { ctx, key: scopeOf(preset.ctx) }
 }
 
@@ -153,6 +156,7 @@ await test('one process cannot serve native and ptc scopes with one toolOrder', 
     await ctx.plugin(SystemPrompt, { toolOrder })
     await ctx.plugin(Tools, {})
     await ctx.plugin(stubRuntime(), {})
+    await ctx.plugin(NativeExecutor)
     ctx.tools.register({
       name: 'bash',
       description: 'Run a shell command.',
@@ -164,7 +168,7 @@ await test('one process cannot serve native and ptc scopes with one toolOrder', 
     await ctx.plugin(Object.assign((inner) => {
       ptcScope = createScope(inner, { name: 'ptc-preset' })
     }, { inject: ['tools'] }))
-    await ptcScope.ctx.plugin(Object.assign(apply, { inject: ['tools'] }))
+    await ptcScope.ctx.plugin(PtcExecutor)
     let nativeScope
     await ctx.plugin(Object.assign((inner) => {
       nativeScope = createScope(inner, { name: 'native-preset' })

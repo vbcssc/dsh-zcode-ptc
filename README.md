@@ -88,17 +88,23 @@ diff ../dsh-zcode/cordis.patch.yml cordis.patch.yml \
 ## 验证
 
 ```sh
-npm run unit            # 8 项：模式塌缩、作用域隔离、dispose 还原
+npm run unit            # 8 项：执行器选择、作用域隔离、卸载后不可用
 npm run unit:lead       # 6 项：引导段的插入位置、native 下不渲染、dispose 后消失
 npm run unit:strings    # 9 项：persona 引号建议所依赖的解析行为
 npm run unit:toolorder  # 7 项：toolOrder 与 PTC 的四行兼容矩阵
-npm run verify          # 真装真起，读活注册表（需要可启动的 dsh 安装）
+npm run verify          # 真装真起，读活注册表（需要可启动的 dsh 安装 + ../dsh-zcode）
 ```
 
-`unit` 不需要 dsh 安装，但它写于 0.2.2 之前（断言的对象是已被移除的 `tools.presentAs`），当前 4/8
-失败，**待按执行器模型重写**：需要证明的事实变成「挂了 `tool-executor-ptc` 的作用域只暴露
-`run_code`、没挂的作用域保持原生、dispose 后恢复」。原文说的是：装配出的
-工具表是 `run_code` 一个、同进程的另一个 preset 保持原生、dispose 后恢复默认。
+前三套要解析 `package.json` 里那几个 peer（`npm install` 或兄弟仓库的 junction 均可）；
+`unit:strings` 只用 Node 内置，`check` 只用本仓库文件。
+
+`unit` 不需要 dsh 安装。它证明的是执行器模型下的四件事实：没有执行器的组合装配不出工具表（这是
+0.2.2 的行为，不是缺陷）；deployment 根上选中的是 native 执行器，所以普通作用域保持原生；把
+`tool-executor-ptc` 挂进 preset 自己的行列表后，只有那个作用域塌缩成 `run_code`，同进程的另一个
+preset 仍是原生；卸载那一行后该作用域的选择变成**不可用**（不是回退到默认），直到有东西补位——
+并且同一作用域挂两个执行器是报错，不是后者覆盖前者。断言都打在 `assemble()` 上，不能打在
+`tools.view()` 上：`run_code` 不在注册表里，它只存在于执行器的 `describe()`，而 `view()` 只是
+原始注册投影。
 
 `unit:lead` 证明引导段排在 persona **之前**（这是它存在的全部理由：排在后面就等于没有），
 并且它同时早于 `tools:ptc-only`，一个引导段就能框住后面所有工具指导；native 作用域不渲染；dispose 后消失。
@@ -112,9 +118,14 @@ npm run verify          # 真装真起，读活注册表（需要可启动的 ds
 `${` 时改用数组 join」这套建议的前提。它把提示词里的话钉在解析器的实际行为上：Node 升级
 若改变类型擦除行为，这个文件会失败，而不是让提示词悄悄变成错的。
 
-`verify` 构建私有 home 并真实 boot，额外证明 bundle 能被装载、preset 能激活、
-persona 逐字保留。它需要 `DSH_INSTALL_ANCHOR` 或能被脚本查到的 dsh 安装；
-dsh 装在 Electron `app.asar` 里时脚本查不到，此时跳过 `verify` 不影响其余结论。
+`verify` 构建私有 home 并真实 boot，额外证明 bundle 能被装载、preset 能激活、模型只被提供
+`run_code`（断言的是 `assemble()` 的 offeredTools，不是注册表）、persona 逐字保留。它需要本仓库
+不自带的两样东西：一个可启动的 dsh 安装（`DSH_INSTALL_ANCHOR`，或脚本自行查到），以及兄弟
+checkout `../dsh-zcode`——本 preset 按**包名**重新列了 zcode 的八行，ESM 不认 `NODE_PATH`，不把它
+铺进 profile 的 `node_modules` 就只是八个 `never started`。脚本还会往 profile 层补一行
+`@deepseek-ai/dsh-ptc-runtime-node`：base 与 web bundle 都不提供 `ptcRuntime`，缺它 PTC 执行器
+停在 pending，现象是原生工具表而不是 `run_code`。dsh 装在 Electron `app.asar` 里时脚本查不到安装
+锚点（节点读不了 asar），此时跳过 `verify` 不影响其余结论。
 
 ## 与 `toolOrder` 不兼容（必读）
 
