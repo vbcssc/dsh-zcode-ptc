@@ -20,7 +20,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
   PRESET,
@@ -31,6 +32,9 @@ import {
 } from './make-preset.mjs'
 import { standardPlugins, standardSource } from '../../dsh-zcode/scripts/make-preset.mjs'
 
+/** This bundle's directory, for the manifest and the modules the rows name. */
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 const patch = readFileSync(PRESET_PATH, 'utf8')
 const checks = []
 
@@ -71,6 +75,25 @@ for (const line of ptcRows()) {
 // Team prompt text belongs to `dsh-agent-team-tools`, which serves the presets it
 // lists. A row mounting this package's old `./team` export would put a second
 // roster rule beside the tools that enforce it.
+// The catalog pointer: the executor's one-line "every tool is reachable" sits at section
+// order 800 and the catalog it points at renders at 5000, with the ~28 per-tool prose
+// sections in between. A measured real prompt put them 18.5k characters apart, and the
+// model sometimes concluded run_code was the only tool. The row that closes that gap
+// must be mounted, resolvable, and built from the same registry the catalog renders.
+check('the tool-catalog pointer row is mounted by this preset',
+  patch.split('\n').filter(line => line === '          - id: zcode-ptc-catalog').length === 1
+  && patch.includes("            name: 'dsh-zcode-ptc/catalog'\n"))
+check('the catalog subpath resolves to the module that reads the registry',
+  manifest.exports['./catalog'] === './src/catalog.js'
+  && readFileSync(join(ROOT, 'src', 'catalog.js'), 'utf8').includes('ctx.tools.definitions('))
+check('the persona opens with the catalog head, ahead of zcode\'s prose',
+  composePersona().startsWith('# Before anything else')
+  && composePersona().indexOf('# Before anything else')
+    < composePersona().indexOf('# Editing files'))
+check('the head names the catalog section by its opening line',
+  composePersona().includes('## Writing code for run_code')
+  && composePersona().includes('that conclusion is wrong'))
+
 check('no Team prompt row is mounted from this package', !patch.includes("name: 'dsh-zcode-ptc/team'"))
 
 check(`the preset row is ${PRESET.rowId}`, patch.includes(`    - id: ${PRESET.rowId}\n`))

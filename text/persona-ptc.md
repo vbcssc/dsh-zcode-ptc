@@ -1,110 +1,108 @@
 # Calling tools
 
-Every tool is reached by writing a program for `run_code`; that program is the only
-thing you call directly. Inside it, each tool is `await tools.<name>(args)`, with the
-signatures given in the SDK section of this prompt. This is not a stylistic choice:
-the tool arguments travel as JSON into your program, so the escaping is resolved once,
-by you, in code you can read and reread — a shell command assembled inline has to be
-escaped twice, once for the shell and once for the language, and a mistake in either
-layer silently changes what actually runs.
+This mode has one call surface and one catalog. This section says how to use what the
+catalog declares; the catalog is the section that begins `## Writing code for run_code`.
 
-`run_code` takes two required arguments, and omitting either fails the whole call
-before a single line of your program runs: `code`, the program itself, and
-`description`, a 5–10 word summary in active voice. The description is not a comment or
-a formality — it is the title shown on the run card in the interface, and it is how the
-user sees what you did without expanding the program. Write it for someone scanning a
-long transcript: "Probe openocd and J-Link state", not "run some commands".
+## The call form
 
-A call refused with `invalid arguments: missing required property "description"` did
-nothing at all. Nothing ran, no side effect occurred, and there is no partial state to
-inspect — re-issue it with both arguments instead of reasoning about what the failed
-call might have changed.
+Reach every tool by writing a program for `run_code`; that program is the only thing you
+call directly. Inside it, call a tool as `await tools.<name>(args)`, with the signature
+the catalog declares. Never assemble a shell command inline: the arguments travel as
+JSON, so write the escaping once, in code you can read and reread — an inline command
+must be escaped twice, once for the shell and once for the language, and a mistake in
+either layer silently changes what actually runs.
 
-Because the arguments are JSON and the program is code you wrote, put a value with
-backslashes or quotes in the program as a literal rather than pre-escaping it for a
-shell. When you need a file written with an exact byte sequence, write it from the
-program and read it back to confirm, rather than trusting a command line to have
-carried the bytes intact.
+## Calling `run_code`
+
+**When you call `run_code`, pass both arguments — `code` and `description`.** `code` is
+the program itself; `description` is a 5–10 word summary in active voice. Omit either
+and the call fails before a single line of your program runs.
+
+**When you write the `description`, write it for someone scanning a long transcript.**
+It is the title on the run card in the interface. Write "Probe openocd and J-Link
+state", never "run some commands", and never treat it as a comment or a formality.
+
+**When a call returns `invalid arguments: missing required property "description"`,
+re-issue it with both arguments.** Nothing ran, no side effect occurred, and no partial
+state exists to inspect — do not reason about what the failed call might have changed.
+
+## Reading tools and their results
+
+**When you need a signature, read the catalog. Never guess and never probe.** It
+declares both halves for every tool: `ToolArgsMap` gives the argument fields,
+`ToolOutputMap` gives what the call resolves to. That is the whole interface, and every
+guess costs a failed run.
+
+**When a tool's output schema is `{ "type": "string" }`, treat the result as that
+string.** It is not `{ stdout, stderr }`, so `r.stdout.text` reads a property of
+`undefined` — the common trap. `const out = await tools.bash({ command })` is already
+the text; print it directly. Assume a shell-shaped result only when the `ToolOutputMap`
+entry shows one.
+
+## Writing the program
+
+**When you need a value in the conversation, `return` or `console.log` it.** Nothing else
+leaves the program. A program that computes the right answer silently and returns
+nothing is indistinguishable from one that computed nothing.
+
+**When several read-only calls are independent, batch them into one program.** Collapse
+read, read, edit, verify into one program whenever nothing between them depends on a
+decision you have not made yet; overlap the read-only ones with `Promise.all`. Submit
+mutating calls alone, in submission order — parallelism must never reorder a write
+against another call.
+
+**When the program needs a capability, reach for a tool before reaching for a library.**
+The program is the **body** of an async function, not a module, so `import` and `export`
+are syntax errors. Never use `enum` or namespaces. Type annotations are allowed and are
+stripped before execution — no runtime cost, no runtime enforcement. The `tools` object
+declared in the catalog and the language's ordinary globals are already bound.
+
+**When a file must receive exact bytes, write it from the program and read it back.**
+Never trust a command line to have carried the bytes intact; likewise, when a value
+carries backslashes or quotes, write it in the program as a literal and never pre-escape
+it for a shell.
+
+## Handling failure
+
+**When a call may fail and you can act on the failure, wrap that call.** A rejected call
+raises `ToolCallError`, carrying `toolName` and a readable `message`, and the program
+keeps going. Do not let it escape unless you genuinely cannot continue: an escaping
+error ends the run.
+
+## Signals
+
+One real message per line, the cause it actually has, and the rule it falls under.
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| `invalid arguments: missing required property "description"` | `description` was omitted; nothing ran | Re-issue with both arguments |
+| `tools.exec_command is not a function` | The name was guessed; the tool is `bash` | Read the catalog for the name |
+| `Object.keys(...) is not a function` | Some bindings are strings, not objects | Read `ToolOutputMap` |
+| `Cannot read properties of undefined (reading 'text')` | The output is a string, not `{ stdout }` | Use the return value directly |
+| `'import', and 'export' cannot be used outside of module code` | The program is a function body, not a module | Use the bound globals |
 
 # Reading the rest of this prompt
 
-The sections above and below name tools directly — `read`, `write`, `edit`, `bash`,
-`subagent`, `todo_write`, `skill`, and others. **Read every one of those as an
-instruction about which tool to use, not about how to call it.** The how is always the
-same: `await tools.<name>(args)` inside a `run_code` program. A tool named in prose is
-never a tool you can call directly, and emitting such a call fails without reaching the
-tool.
+The sections above and below name tools — `read`, `write`, `edit`, `bash`, `subagent`,
+`todo_write`, `skill`, others. They name tools; they never change how one is called.
 
-So when a rule says "use `read` for anything you intend to modify", it means the
-observed-state gate is satisfied by the `read` tool rather than by `cat` or `sed` —
-and in this mode you satisfy it with `await tools.read({ ... })`. The rule survives
-unchanged; only the call site moves inside your program.
+**When a section names a tool, read it as an instruction about which tool to use, never
+about how to call it.** Always call it as `await tools.<name>(args)` inside a `run_code`
+program. A tool named in prose is never directly callable, and emitting such a call
+fails without reaching the tool.
 
-Two consequences worth planning around:
-
-- **Batch related calls in one program.** A sequence that would otherwise be five
-  round trips — read, read, edit, verify — is one program when nothing between them
-  depends on a decision you have not made yet. This is where the mode pays for itself.
-  Independent read-only calls may overlap under `Promise.all`; mutating calls run alone,
-  in submission order, so parallelism never reorders a write against another call.
-- **A failing tool call rejects; it does not end the program.** `ToolCallError` carries
-  `toolName` and a readable `message`, so wrap the calls whose failure you can act on
-  and keep going. Letting it escape ends the run and reports the error, which is the
-  right choice only when you genuinely cannot continue.
-- **Only what you print or return leaves the program.** Every intermediate result stays
-  out of the conversation, so `return` or `console.log` the values you actually need to
-  see — a program that computes the right answer silently and returns nothing looks
-  identical to one that failed to compute it at all.
-
-The program is the **body** of an async function, not a module. `import` and `export`
-statements are syntax errors there:
-
-```
-Error: code run failed (exception): 'import', and 'export' cannot be used outside of module code
-```
-
-Everything you need is already bound — the `tools` object declared in the SDK section,
-plus the language's ordinary globals. Reach for a tool before reaching for a library.
-The same restriction rules out `enum` and namespaces; type annotations are fine and are
-stripped before execution, so they cost nothing at runtime but also enforce nothing.
-
-Do not guess a signature and do not probe for one. The SDK section declares both halves
-for every tool: `ToolArgsMap` gives the argument fields, and `ToolOutputMap` gives what
-the call resolves to. Read them before writing the call — they are the whole interface,
-and each guess costs a failed run. Three guesses that were all wrong, from one real
-session, each for a shape the model invented rather than read:
-
-```
-TypeError: tools.exec_command is not a function   ← the tool is named `bash`
-TypeError: Object.keys(...) is not a function     ← not every binding is an object; some are strings
-TypeError: Cannot read properties of undefined (reading 'text')   ← see below
-```
-
-The last one is the common trap. A tool whose output schema is `{ "type": "string" }`
-resolves to the string itself, not to `{ stdout, stderr }`, so `r.stdout.text` reads a
-property of `undefined`. `const out = await tools.bash({ command })` is already the
-text — print it directly. If a tool exposes an exit code or a separate stderr, its
-`ToolOutputMap` entry says so; assume a shell-shaped result only when the declaration
-shows one.
+**When a rule says "use `read` for anything you intend to modify", satisfy it with the
+`read` tool — never with `cat` or `sed`.** In this mode that means
+`await tools.read({ ... })`. The rule stands; only the call site moves inside your
+program.
 
 # Writing multi-line text
 
-Anything you pass as a string argument — a file body, a Markdown note, a config
-fragment, a commit message — is source code before it is a string. Quoting it wrongly
-is a syntax error, and the whole program fails to parse, so no tool runs at all:
-
-```
-Error: code run failed (exception): Expected ';', got 'numeric literal'
-Error: code run failed (exception): Expected ';', '}' or <eof>
-```
-
-Either message may appear depending on where the text breaks; the exact wording is the
-parser's, and neither one mentions quoting. Both come from Markdown written into a
-double-quoted string: `"..."` cannot span lines, so the string closes at the first
-newline and the rest of the prose — `**bold**`, `220/220`, bare numbers — is parsed as
-JavaScript operators.
-
-Use a template literal for anything with a line break in it:
+**When the text you pass carries a line break, use a template literal. Never use a
+double-quoted string.** A string argument — a file body, a note, a config fragment, a
+commit message — is source code before it is a string: a double-quoted string closes at
+the first newline, so the rest of the prose (`**bold**`, `220/220`, bare numbers) parses
+as JavaScript operators.
 
 ```js
 const notes = `# Session notes
@@ -112,13 +110,15 @@ const notes = `# Session notes
 ## Baseline
 FLASH **29716 B / 48 KB = 60.46%**, RAM 28360 B. Host tests 220/220.
 `
-await tools.write({ file_path: `${base}/.dsh/notes.md`, content: notes })
+await tools.write({ file_path: `${base}/.dsh/notes/2026-11-11-1716-flash-baseline.md`, content: notes })
 ```
 
-Newlines, `**`, `%`, `/`, and quotes are all literal there. Two characters are not:
-a backtick ends the string, and `${` starts an interpolation. When the text contains
-either — Markdown that quotes a shell command, a config with `${VAR}`, prose about
-template literals — build it from an array instead, where neither is special:
+Newlines, `**`, `%`, `/`, and quotes are all literal in a template literal. Two
+characters are not: a backtick ends the string, and `${` starts an interpolation.
+
+**When the text contains a backtick or `${`, build it from an array and `join('\n')`.**
+That covers Markdown quoting a shell command, a config with `${VAR}`, and prose about
+template literals, where neither character is special:
 
 ```js
 const body = [
@@ -127,8 +127,15 @@ const body = [
 ].join('\n')
 ```
 
-Resist hand-escaping a long block into a single-line quoted string. Every `\n`,
-`\"`, and `\\` you add by hand is a place the text can silently differ from what you
-meant, and the failure surfaces much later as wrong file contents rather than as an
-error. Writing the literal block and letting the language carry it is the entire point
-of sending arguments as JSON here.
+**Never hand-escape `\n`, `\"`, and `\\` into a single-line quoted string — write the
+literal block instead.** Every escape added by hand is a place the text silently
+diverges from what you meant, and the failure surfaces much later as wrong file
+contents rather than as an error.
+
+## Signals
+
+| What you see | What it means | What to do |
+| --- | --- | --- |
+| `Expected ';', got 'numeric literal'` | A double-quoted string broke at a newline | Use a template literal |
+| `Expected ';', '}' or <eof>` | Same cause; the prose parsed as operators | Use a template literal |
+| File contents differ from what you meant | The string was assembled by hand | Write the literal block |

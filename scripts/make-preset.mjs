@@ -36,8 +36,12 @@ export const PERSONA_FILE = join(ZCODE_ROOT, 'text', 'persona.md')
 /** This bundle's PTC section, appended to zcode's persona at generation time. */
 export const PTC_PERSONA_FILE = join(ROOT, 'text', 'persona-ptc.md')
 
+/** The block prepended to the persona: what the catalog is and where it starts. */
+export const PTC_HEAD_FILE = join(ROOT, 'text', 'persona-ptc-head.md')
+
 /**
- * Compose the persona this preset ships: zcode's text, then the PTC section.
+ * Compose the persona this preset ships: the catalog head, zcode's text, then the PTC
+ * section.
  *
  * The PTC half is appended rather than merged into zcode's file so editing zcode's
  * persona stays a single-file operation and this bundle owns only what it changes.
@@ -46,10 +50,15 @@ export const PTC_PERSONA_FILE = join(ROOT, 'text', 'persona-ptc.md')
  * @returns the complete persona text.
  */
 export function composePersona() {
+  const head = readFileSync(PTC_HEAD_FILE, 'utf8').replace(/\s+$/, '')
   const base = readFileSync(PERSONA_FILE, 'utf8').replace(/\s+$/, '')
   const ptc = readFileSync(PTC_PERSONA_FILE, 'utf8').replace(/\s+$/, '')
+  if (head.trim().length === 0) throw new Error('text/persona-ptc-head.md is empty')
   if (ptc.trim().length === 0) throw new Error('text/persona-ptc.md is empty')
-  return `${base}\n\n${ptc}`
+  // The head goes first, ahead of zcode's persona: the prompt opens with what the tool
+  // list is and where its catalog starts, before 20k characters of how-to prose that
+  // otherwise reads as "run_code is all there is".
+  return `${head}\n\n${base}\n\n${ptc}`
 }
 
 /** Preset identity this bundle contributes. */
@@ -75,10 +84,13 @@ export const PRESET = {
  * whether `run_code` is visible in the calling scope, so the presentation must
  * already be in place when it is mounted.
  *
- * No Team prompt text is appended here. `dsh-agent-team-tools` gives
- * `team:formation` and `team:brief` to the presets listed in its `activePresets`,
- * and a second copy in this preset would be one more place for the roster rule to
- * drift from the tools that enforce it.
+ * `zcode-ptc-catalog` follows both: it renders the tool count and the first names
+ * immediately after the executor's own one-line pointer, so the sentence and the
+ * catalog it refers to are adjacent instead of tens of thousands of characters apart.
+ *
+ * No Team prompt text is appended here. `dsh-agent-team-tools` owns the formation and
+ * briefing sections, and a second copy in this preset would be one more place for the
+ * roster rule to drift from the tools that enforce it.
  * @returns the appended indent-10 rows.
  */
 export function ptcRows() {
@@ -87,6 +99,8 @@ export function ptcRows() {
     "            name: '@deepseek-ai/dsh-tool-executor-ptc'",
     '          - id: zcode-ptc-lead',
     "            name: 'dsh-zcode-ptc/lead'",
+    '          - id: zcode-ptc-catalog',
+    "            name: 'dsh-zcode-ptc/catalog'",
   ]
 }
 

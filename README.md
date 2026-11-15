@@ -20,6 +20,8 @@ preset 的插件子列表里多一行，把 PTC 执行器挂进这个作用域�
             name: '@deepseek-ai/dsh-tool-executor-ptc'
           - id: zcode-ptc-lead
             name: 'dsh-zcode-ptc/lead'
+          - id: zcode-ptc-catalog
+            name: 'dsh-zcode-ptc/catalog'
 ```
 
 DSH 0.2.2 取消了 `tools.presentAs(mode)`，改成**按作用域选执行器**：`@deepseek-ai/dsh-bundle-base`
@@ -34,8 +36,21 @@ preset 在自己的子列表里重新挂一次 `tool-executor-ptc`，这个作�
 提到 persona 之前，并自门控——`run_code` 不可见的组合读不到它。PTC 下可见视图只剩
 `run_code`，任何按工具可见性写的门控在这里恒为假。
 
-Team 提示词**不在本包里**：`dsh-agent-team-tools` 通过 `activePresets` 给 `zcode-ptc-team`
-提供 `team:formation` 与 `team:brief`，本包再放一份就是同一条规则的第二处，迟早与工具漂移。
+第三行（`zcode-ptc-catalog`）补的是「工具目录离指针太远」：执行器在 order 800 用一句话说「所有工具都能从程序里触达」，
+真正的目录排在 order 5000，中间夹着 28 个单工具说明段——实测一份 127k 字符的提示词里两者相距 18.5k 字符，
+模型于是有时只当 `run_code` 一个工具，开始用 shell 手搓 `read`/`grep`。这一行紧跟在 order 810 输出**真实工具数 +
+前 12 个名字**（与目录同源于 `tools.definitions()`，不会漂），把指针与清单之间的空档抹掉。
+
+persona 还多了一个**开头块**（`text/persona-ptc-head.md`，由 `composePersona()` 拼在 zcode 的 persona 之前）：
+提示词第一段就说清「`run_code` 是调用面，不是工具表」，并点名目录的开头一行 `## Writing code for run_code`。
+
+Team 提示词**不在本包里**：`dsh-agent-team-tools` 自带 formation 与 brief 两段，本包再放一份就是同一条规则
+的第二处，迟早与工具漂移。
+
+PTC 段（`text/persona-ptc.md`）的组织约定：**一个 `#` 一个主题**，主题内规则超过 3 条才分 `##`；每条规则写成
+「**When <情况>, <命令>.**」；该节出现的所有报错原文收进 `## Signals` 表（症状 | 真实原因 | 动作），
+正文只留规则与「照着抄就对」的正例代码块。理由是模型对着报错是逐字匹配，表格比散文命中快，正文也不必同时承担
+「讲规则」和「列故障」两件事。
 
 ## 装配结果
 
@@ -73,8 +88,8 @@ npm run preset
 追加的行。因此 zcode 的断言（persona 替换只动 `prefix:` 行、shell 门只动
 `disabled:` 行、loader tag 数不变、顶层行 id 不变）仍然全部执行。
 
-与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 4 处**：`id`、`name`/`description`、新增的
-`tool-executor-ptc` 行、新增的 `zcode-ptc-lead` 行。除此之外只有
+与 `dsh-zcode/cordis.patch.yml` 的差异**恰好 5 处**：`id`、`name`/`description`、新增的
+`tool-executor-ptc` 行、`zcode-ptc-lead` 行、`zcode-ptc-catalog` 行。除此之外只有
 persona 正文和头部那行 `persona text (N chars)` 统计会变。多一处就说明生成器偏离了，
 应视为缺陷。
 
