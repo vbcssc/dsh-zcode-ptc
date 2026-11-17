@@ -100,7 +100,7 @@ One real message per line, the cause it actually has, and the rule it falls unde
 | `Object.keys(...) is not a function` | Some bindings are strings, not objects | Read `ToolOutputMap` |
 | `Cannot read properties of undefined (reading 'text')` | The output is a string, not `{ stdout }` | Use the return value directly |
 | `'import', and 'export' cannot be used outside of module code` | The program is a function body, not a module | Use the bound globals |
-| `execution deadline reached (120000ms)` | The program outlived its budget; its output was discarded | Budget with `timeoutMs`; poll instead of sleeping |
+| `execution deadline reached` | The program outlived its budget; its output was discarded | Budget with `timeoutMs`; poll instead of sleeping |
 | `Cannot read properties of undefined (reading 'slice')` | A method was chained onto `console.log(...)`, which returns nothing | Assign first, print or return the variable |
 
 # Reading the rest of this prompt
@@ -154,6 +154,16 @@ literal block instead.** Every escape added by hand is a place the text silently
 diverges from what you meant, and the failure surfaces much later as wrong file
 contents rather than as an error.
 
+**When the text you write must itself contain a backslash escape — a C literal `\r\n`, a
+regex, a JSON string — write it with `write` or `edit` from your program, never through a
+second interpreter.** Each parser the text passes through eats one backslash: your own
+string, then a shell command line, then the helper's source, then the target language.
+`'\r\n'` inside a Python patch script reaches the file as a real line break, so a C
+string literal is split and the compiler reports `missing terminating " character`. If a
+helper script is unavoidable, use a raw string (`r'\r\n'`) and write the script to a
+file — never `python -c`, which adds the shell layer. Write the line, then grep it back
+and confirm the two characters are there rather than a line break.
+
 ## Signals
 
 | What you see | What it means | What to do |
@@ -161,3 +171,4 @@ contents rather than as an error.
 | `Expected ';', got 'numeric literal'` | A double-quoted string broke at a newline | Use a template literal |
 | `Expected ';', '}' or <eof>` | Same cause; the prose parsed as operators | Use a template literal |
 | File contents differ from what you meant | The string was assembled by hand | Write the literal block |
+| `missing terminating " character` (C/C++) | A `\r\n` in the source became a real line break | Send the bytes through one parser, or a raw string in the helper |
