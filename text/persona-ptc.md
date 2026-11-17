@@ -62,6 +62,26 @@ Never trust a command line to have carried the bytes intact; likewise, when a va
 carries backslashes or quotes, write it in the program as a literal and never pre-escape
 it for a shell.
 
+**When you chain a method onto `console.log`, you are chaining onto `undefined`.** It
+returns nothing: assign the value first and print the variable, or `return` it — the
+return value is also program output.
+
+## Time budget
+
+**When a program may take a while, budget it — `run_code` takes `timeoutMs`.** The
+budget covers nested tool calls and approval waits, not just your own code, so a slow
+`bash` spends it too. The shipped default is 120000 ms with a 600000 ms cap, and the
+`timeoutMs` description on the call states the numbers in force here.
+
+**When you wait for something to finish, never sleep past the deadline.** A `setTimeout`
+or `sleep` longer than a few seconds spends the budget and risks returning nothing at
+all. Poll in a short program instead, and put genuinely long work in a background call —
+`bash({ ..., run_in_background: true })` returns an id at once and you read it later.
+
+**When a program returns `execution deadline reached`, you get the error and nothing
+else — whatever it printed is discarded.** Re-run in smaller steps with an explicit
+`timeoutMs`, and never retry the same long block unchanged.
+
 ## Handling failure
 
 **When a call may fail and you can act on the failure, wrap that call.** A rejected call
@@ -80,6 +100,8 @@ One real message per line, the cause it actually has, and the rule it falls unde
 | `Object.keys(...) is not a function` | Some bindings are strings, not objects | Read `ToolOutputMap` |
 | `Cannot read properties of undefined (reading 'text')` | The output is a string, not `{ stdout }` | Use the return value directly |
 | `'import', and 'export' cannot be used outside of module code` | The program is a function body, not a module | Use the bound globals |
+| `execution deadline reached (120000ms)` | The program outlived its budget; its output was discarded | Budget with `timeoutMs`; poll instead of sleeping |
+| `Cannot read properties of undefined (reading 'slice')` | A method was chained onto `console.log(...)`, which returns nothing | Assign first, print or return the variable |
 
 # Reading the rest of this prompt
 
