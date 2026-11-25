@@ -509,8 +509,6 @@
             name: 'dsh-zcode-mode/record-nudge'
           - id: zcode-reproduce-guard
             name: 'dsh-zcode-mode/reproduce-guard'
-          - id: zcode-bash-description
-            name: 'dsh-zcode-mode/bash-description'
           - id: tool-executor-ptc
             name: '@deepseek-ai/dsh-tool-executor-ptc'
           - id: zcode-ptc-lead
