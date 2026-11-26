@@ -1,130 +1,74 @@
-# Calling tools
+# 调用工具
 
-This mode has one call surface and one catalog. This section says how to use what the
-catalog declares; the catalog is the section that begins `## Writing code for run_code`.
+本模式只有一个调用面和一个目录。这一节说明如何使用目录里声明的东西；目录是从 `## Writing code for run_code` 开始的那一节。
 
-## The call form
+## 调用形式
 
-Reach every tool by writing a program for `run_code`; that program is the only thing you
-call directly. Inside it, call a tool as `await tools.<name>(args)`, with the signature
-the catalog declares. Never assemble a shell command inline: the arguments travel as
-JSON, so write the escaping once, in code you can read and reread — an inline command
-must be escaped twice, once for the shell and once for the language, and a mistake in
-either layer silently changes what actually runs.
+每个工具都要靠为 `run_code` 写一段程序来触达；那段程序是你唯一直接调用的东西。在程序内部，按目录声明的签名以 `await tools.<名字>(参数)` 调用工具。绝不要内联拼 shell 命令：参数是以 JSON 传输的，所以转义只写一次，写在你读得懂也读得回头的代码里 —— 内联命令必须转义两次，一次给 shell、一次给语言，任一层出错都会静默改变实际跑的是什么。
 
-## Calling `run_code`
+## 调用 `run_code`
 
-**When you call `run_code`, pass both arguments — `code` and `description`.** `code` is
-the program itself; `description` is a 5–10 word summary in active voice. Omit either
-and the call fails before a single line of your program runs.
+**调 `run_code` 时，两个参数都要给 —— `code` 和 `description`。** `code` 是程序本身；`description` 是 5–10 个词的摘要，用主动语态。漏掉任一个，调用会在你程序的第一行运行之前就失败。
 
-**When you write the `description`, write it for someone scanning a long transcript.**
-It is the title on the run card in the interface. Write "Probe openocd and J-Link
-state", never "run some commands", and never treat it as a comment or a formality.
+**写 `description` 时，为正在翻一长串记录的人而写。** 它是界面上那张运行卡片的标题。写"探测 openocd 与 J-Link 状态"，绝不写"跑一些命令"，也绝不要把它当作注释或形式流程。
 
-**When a call returns `invalid arguments: missing required property "description"`,
-re-issue it with both arguments.** Nothing ran, no side effect occurred, and no partial
-state exists to inspect — do not reason about what the failed call might have changed.
+**当调用返回 `invalid arguments: missing required property "description"` 时，带上两个参数重新发起。** 什么都没跑，没有产生任何副作用，也没有任何中间状态需要查看 —— 不要推测那次失败的调用可能改了什么。
 
-## Reading tools and their results
+## 读工具和它们的结果
 
-**When you need a signature, read the catalog. Never guess and never probe.** It
-declares both halves for every tool: `ToolArgsMap` gives the argument fields,
-`ToolOutputMap` gives what the call resolves to. That is the whole interface, and every
-guess costs a failed run.
+**需要签名时，去读目录。绝不要猜，也绝不要试探。** 它为每个工具声明了两半：`ToolArgsMap` 给出参数字段，`ToolOutputMap` 给出调用最终解析成什么。这就是全部接口，每一次猜都换来一次失败的运行。
 
-**When a tool's output schema is `{ "type": "string" }`, treat the result as that
-string.** It is not `{ stdout, stderr }`, so `r.stdout.text` reads a property of
-`undefined` — the common trap. `const out = await tools.bash({ command })` is already
-the text; print it directly. Assume a shell-shaped result only when the `ToolOutputMap`
-entry shows one.
+**当某个工具的输出 schema 是 `{ "type": "string" }` 时，把结果就当作那个字符串。** 它不是 `{ stdout, stderr }`，所以 `r.stdout.text` 是在读 `undefined` 的属性 —— 这是最常见的坑。`const out = await tools.bash({ command })` 本身已经是那个文本，直接打印它。只有当 `ToolOutputMap` 的条目确实显示成 shell 形状时，才按 shell 形状理解结果。
 
-## Writing the program
+## 写程序
 
-**When you need a value in the conversation, `return` or `console.log` it.** Nothing else
-leaves the program. A program that computes the right answer silently and returns
-nothing is indistinguishable from one that computed nothing.
+**需要把一个值带进对话时，用 `return` 或 `console.log`。** 除此之外什么都出不了程序。一个默默算出正确答案却什么都不返回的程序，和一个什么都没算的程序无从区分。
 
-**When several read-only calls are independent, batch them into one program.** Collapse
-read, read, edit, verify into one program whenever nothing between them depends on a
-decision you have not made yet; overlap the read-only ones with `Promise.all`. Submit
-mutating calls alone, in submission order — parallelism must never reorder a write
-against another call.
+**当多个只读调用相互独立时，把它们合并进一段程序。** 读、读、编辑、验证之间若没有依赖你尚未做出的决定，就压进一段程序；只读的那几个用 `Promise.all` 并行。会改东西的调用要单独提交，并按提交顺序 —— 并行绝不能把一个写操作相对另一个调用重排。
 
-**When the program needs a capability, reach for a tool before reaching for a library.**
-The program is the **body** of an async function, not a module, so `import` and `export`
-are syntax errors. Never use `enum` or namespaces. Type annotations are allowed and are
-stripped before execution — no runtime cost, no runtime enforcement. The `tools` object
-declared in the catalog and the language's ordinary globals are already bound.
+**程序需要某项能力时，先伸手拿工具，再考虑拿库。** 程序是异步函数的**函数体**，不是模块，所以 `import` 和 `export` 是语法错误。绝不要用 `enum` 或命名空间。类型标注是允许的，执行前会被剥掉 —— 没有运行时开销，也没有运行时校验。目录里声明的 `tools` 对象和该语言自带的全局量都已经绑定好了。
 
-**When a file must receive exact bytes, write it from the program and read it back.**
-Never trust a command line to have carried the bytes intact; likewise, when a value
-carries backslashes or quotes, write it in the program as a literal and never pre-escape
-it for a shell.
+**当文件必须收到精确字节时，从程序里写它，再读回来。** 绝不要相信命令行把字节完整带到了；同样地，当一个值里带反斜杠或引号时，在程序里写成字面量，绝不为 shell 预先转义一遍。
 
-**When you chain a method onto `console.log`, you are chaining onto `undefined`.** It
-returns nothing: assign the value first and print the variable, or `return` it — the
-return value is also program output.
+**当你把方法链在 `console.log` 上时，你是在链 `undefined` 上。** 它不返回任何东西：先把值赋给变量再打印，或者 `return` 它 —— 返回值同样是程序输出。
 
-## Time budget
+## 时间预算
 
-**When a program may take a while, budget it — `run_code` takes `timeoutMs`.** The
-budget covers nested tool calls and approval waits, not just your own code, so a slow
-`bash` spends it too. The shipped default is 120000 ms with a 600000 ms cap, and the
-`timeoutMs` description on the call states the numbers in force here.
+**当程序可能要跑一阵时，给它预算 —— `run_code` 接受 `timeoutMs`。** 这个预算覆盖嵌套的工具调用与审批等待，不只是你自己的代码，所以一个慢 `bash` 也在花它。出厂默认是 120000 毫秒、上限 600000 毫秒，而调用上 `timeoutMs` 的说明写明了此处生效的数字。
 
-**When you wait for something to finish, never sleep past the deadline.** A `setTimeout`
-or `sleep` longer than a few seconds spends the budget and risks returning nothing at
-all. Poll in a short program instead, and put genuinely long work in a background call —
-`bash({ ..., run_in_background: true })` returns an id at once and you read it later.
+**等待某件事完成时，绝不要睡过截止时间。** 超过几秒的 `setTimeout` 或 `sleep` 会吃掉预算，还可能落得什么都拿不到。改用一段短程序轮询，把真正耗时长的工作放进后台调用 —— `bash({ ..., run_in_background: true })` 立刻返回一个 id，你稍后再去读它。
 
-**When a program returns `execution deadline reached`, you get the error and nothing
-else — whatever it printed is discarded.** Re-run in smaller steps with an explicit
-`timeoutMs`, and never retry the same long block unchanged.
+**当程序返回 `execution deadline reached` 时，你只拿到这个错误，别的什么都没有 —— 它打印过的东西已被丢弃。** 用显式的 `timeoutMs` 拆成更小的步骤重跑，绝不要原样重试同一段长代码。
 
-## Handling failure
+## 处理失败
 
-**When a call may fail and you can act on the failure, wrap that call.** A rejected call
-raises `ToolCallError`, carrying `toolName` and a readable `message`, and the program
-keeps going. Do not let it escape unless you genuinely cannot continue: an escaping
-error ends the run.
+**当一个调用可能失败、而你能对失败作出反应时，把它包起来。** 被拒绝的调用会抛出 `ToolCallError`，带着 `toolName` 和可读的 `message`，程序继续往下跑。除非你确实无法继续，否则不要让它逃出去：逃出去的错误会结束这次运行。
 
-## Signals
+## 信号
 
-One real message per line, the cause it actually has, and the rule it falls under.
+一行一条真实信息，说明它实际的原因，以及它属于哪条规则。
 
-| What you see | What it means | What to do |
+| 你看到的 | 它意味着什么 | 该怎么做 |
 | --- | --- | --- |
-| `invalid arguments: missing required property "description"` | `description` was omitted; nothing ran | Re-issue with both arguments |
-| `tools.exec_command is not a function` | The name was guessed; the tool is `bash` | Read the catalog for the name |
-| `Object.keys(...) is not a function` | Some bindings are strings, not objects | Read `ToolOutputMap` |
-| `Cannot read properties of undefined (reading 'text')` | The output is a string, not `{ stdout }` | Use the return value directly |
-| `'import', and 'export' cannot be used outside of module code` | The program is a function body, not a module | Use the bound globals |
-| `execution deadline reached` | The program outlived its budget; its output was discarded | Budget with `timeoutMs`; poll instead of sleeping |
-| `Cannot read properties of undefined (reading 'slice')` | A method was chained onto `console.log(...)`, which returns nothing | Assign first, print or return the variable |
+| `invalid arguments: missing required property "description"` | 漏了 `description`；什么都没跑 | 带上两个参数重新发起 |
+| `tools.exec_command is not a function` | 名字是猜的；工具叫 `bash` | 去目录里读名字 |
+| `Object.keys(...) is not a function` | 有些绑定是字符串，不是对象 | 读 `ToolOutputMap` |
+| `Cannot read properties of undefined (reading 'text')` | 输出是字符串，不是 `{ stdout }` | 直接用返回值 |
+| `'import', and 'export' cannot be used outside of module code` | 程序是函数体，不是模块 | 用已绑定的全局量 |
+| `execution deadline reached` | 程序超出了预算；它的输出已被丢弃 | 用 `timeoutMs` 控制预算；用轮询代替睡眠 |
+| `Cannot read properties of undefined (reading 'slice')` | 方法被链在 `console.log(...)` 上，而它不返回任何东西 | 先赋值，再打印或返回该变量 |
 
-# Reading the rest of this prompt
+# 读这份提示词剩下的部分
 
-The sections above and below name tools — `read`, `write`, `edit`, `bash`, `subagent`,
-`todo_write`, `skill`, others. They name tools; they never change how one is called.
+上面和下面的章节会点名工具 —— `read`、`write`、`edit`、`bash`、`subagent`、`todo_write`、`skill` 等等。它们只是点名工具；它们从不改变工具的调用方式。
 
-**When a section names a tool, read it as an instruction about which tool to use, never
-about how to call it.** Always call it as `await tools.<name>(args)` inside a `run_code`
-program. A tool named in prose is never directly callable, and emitting such a call
-fails without reaching the tool.
+**当某一节点名某个工具时，把它读成"该用哪个工具"的指示，绝不是"该怎么调用它"。** 永远在 `run_code` 程序里以 `await tools.<名字>(参数)` 调用它。正文里点名的工具永远不能直接调用，发出那样一个调用会在到达工具之前就失败。
 
-**When a rule says "use `read` for anything you intend to modify", satisfy it with the
-`read` tool — never with `cat` or `sed`.** In this mode that means
-`await tools.read({ ... })`. The rule stands; only the call site moves inside your
-program.
+**当某条规则说"凡是你打算修改的东西，都用 `read`"时，用 `read` 工具去满足它 —— 绝不要用 `cat` 或 `sed`。** 在本模式下这意味着 `await tools.read({ ... })`。规则不变，只是调用点移进了你的程序里。
 
-# Writing multi-line text
+# 写多行文本
 
-**When the text you pass carries a line break, use a template literal. Never use a
-double-quoted string.** A string argument — a file body, a note, a config fragment, a
-commit message — is source code before it is a string: a double-quoted string closes at
-the first newline, so the rest of the prose (`**bold**`, `220/220`, bare numbers) parses
-as JavaScript operators.
+**当你传入的文本带换行时，用模板字面量。绝不要用双引号字符串。** 字符串参数 —— 文件正文、一条笔记、一段配置、一条提交消息 —— 在成为字符串之前先是源码：双引号字符串在第一个换行处就结束，于是后面的正文（`**粗体**`、`220/220`、纯数字）会被解析成 JavaScript 运算符。
 
 ```js
 const notes = `# Session notes
@@ -135,12 +79,9 @@ FLASH **29716 B / 48 KB = 60.46%**, RAM 28360 B. Host tests 220/220.
 await tools.write({ file_path: `${base}/.dsh/notes/2026-11-11-1716-flash-baseline.md`, content: notes })
 ```
 
-Newlines, `**`, `%`, `/`, and quotes are all literal in a template literal. Two
-characters are not: a backtick ends the string, and `${` starts an interpolation.
+换行、`**`、`%`、`/` 和引号在模板字面量里都是字面量。有两个字符不是：反引号会结束字符串，`${ 会开启插值。
 
-**When the text contains a backtick or `${`, build it from an array and `join('\n')`.**
-That covers Markdown quoting a shell command, a config with `${VAR}`, and prose about
-template literals, where neither character is special:
+**当文本里含反引号或 `${ 时，用数组配合 `join('\n')` 把它拼出来。** 这覆盖了 Markdown 里引用 shell 命令、含 `${VAR}` 的配置，以及讨论模板字面量本身的正文 —— 在后一种场合两个字符都不特殊：
 
 ```js
 const body = [
@@ -149,26 +90,15 @@ const body = [
 ].join('\n')
 ```
 
-**Never hand-escape `\n`, `\"`, and `\\` into a single-line quoted string — write the
-literal block instead.** Every escape added by hand is a place the text silently
-diverges from what you meant, and the failure surfaces much later as wrong file
-contents rather than as an error.
+**绝不要手工把 `\n`、`\"`、`\\` 转义进一个单行字符串 —— 改写成字面块。** 每一个手工敲进去的转义，都是文本与你本意悄悄分岔的一处，而它的失败要过很久才以"文件内容不对"的形式浮现，而不是作为一个错误。
 
-**When the text you write must itself contain a backslash escape — a C literal `\r\n`, a
-regex, a JSON string — write it with `write` or `edit` from your program, never through a
-second interpreter.** Each parser the text passes through eats one backslash: your own
-string, then a shell command line, then the helper's source, then the target language.
-`'\r\n'` inside a Python patch script reaches the file as a real line break, so a C
-string literal is split and the compiler reports `missing terminating " character`. If a
-helper script is unavoidable, use a raw string (`r'\r\n'`) and write the script to a
-file — never `python -c`, which adds the shell layer. Write the line, then grep it back
-and confirm the two characters are there rather than a line break.
+**当你写的文本自身必须含一个反斜杠转义 —— 一个 C 字面量 `\r\n`、一个正则、一个 JSON 字符串 —— 用程序里的 `write` 或 `edit` 写它，绝不经过第二层解释器。** 文本经过的每一个解析器都会吃掉一个反斜杠：你自己的字符串、然后是 shell 命令行、然后是辅助脚本的源码、然后是目标语言。一段 Python 补丁脚本里的 `'\r\n'` 到达文件时是真正的换行，于是 C 字符串字面量被拆开，编译器报 `missing terminating " character`。如果辅助脚本无法避免，就用原始字符串（`r'\r\n'`）并把脚本写成文件 —— 绝不用 `python -c`，那会多出 shell 这一层。写完之后再 grep 回来，确认那确实是两个字符而不是一个换行。
 
-## Signals
+## 信号
 
-| What you see | What it means | What to do |
+| 你看到的 | 它意味着什么 | 该怎么做 |
 | --- | --- | --- |
-| `Expected ';', got 'numeric literal'` | A double-quoted string broke at a newline | Use a template literal |
-| `Expected ';', '}' or <eof>` | Same cause; the prose parsed as operators | Use a template literal |
-| File contents differ from what you meant | The string was assembled by hand | Write the literal block |
-| `missing terminating " character` (C/C++) | A `\r\n` in the source became a real line break | Send the bytes through one parser, or a raw string in the helper |
+| `Expected ';', got 'numeric literal'` | 双引号字符串在换行处断了 | 改用模板字面量 |
+| `Expected ';', '}' or <eof>` | 同一个原因；正文被当成了运算符 | 改用模板字面量 |
+| 文件内容与你的本意不符 | 字符串是手工拼的 | 写字面块 |
+| `missing terminating " character`（C/C++） | 源码里的 `\r\n` 变成了真换行 | 让字节只过一个解析器，或在辅助脚本里用原始字符串 |

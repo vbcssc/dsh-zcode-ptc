@@ -87,12 +87,30 @@ check('the catalog subpath resolves to the module that reads the registry',
   manifest.exports['./catalog'] === './src/catalog.js'
   && readFileSync(join(ROOT, 'src', 'catalog.js'), 'utf8').includes('ctx.tools.definitions('))
 check('the persona opens with the catalog head, ahead of zcode\'s prose',
-  composePersona().startsWith('# Before anything else')
-  && composePersona().indexOf('# Before anything else')
-    < composePersona().indexOf('# Editing files'))
+  composePersona().startsWith('# 在一切之前')
+  && composePersona().indexOf('# 在一切之前')
+    < composePersona().indexOf('# 编辑文件'))
 check('the head names the catalog section by its opening line',
   composePersona().includes('## Writing code for run_code')
-  && composePersona().includes('that conclusion is wrong'))
+  && composePersona().includes('那个结论是错的'))
+// The catalog heading is rendered by the harness, not by this bundle:
+// `tool-executor-ptc/src/ts-types.ts` hardcodes `## Writing code for run_code`. A
+// translation pass that renamed the reference would point the reader at a heading that
+// does not exist, so the English spelling is pinned here in both files.
+check('every reference to the catalog heading keeps its English spelling',
+  readFileSync(join(ROOT, 'text', 'persona-ptc.md'), 'utf8').includes('## Writing code for run_code')
+    && readFileSync(join(ROOT, 'text', 'persona-ptc-head.md'), 'utf8').includes('## Writing code for run_code'))
+
+// The time budget is the only rule that survives an output-discarding failure: a program
+// that outlives its deadline loses everything it printed. Losing the section would leave
+// the model budgeting by sleeping, which is the exact behaviour it forbids.
+const budgetSection = composePersona().match(/## 时间预算\n([\s\S]*?)(?=\n## )/)?.[1] ?? ''
+check('the persona states the run_code time budget and what a deadline failure costs',
+  /timeoutMs/.test(budgetSection)
+    && /绝不要睡过截止时间/.test(budgetSection)
+    && /execution deadline reached/.test(budgetSection)
+    && /已被丢弃/.test(budgetSection),
+  budgetSection === '' ? 'time-budget section absent' : `budget section ${budgetSection.length} chars`)
 
 check('no Team prompt row is mounted from this package', !patch.includes("name: 'dsh-zcode-ptc/team'"))
 

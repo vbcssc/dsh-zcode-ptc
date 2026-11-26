@@ -1,13 +1,5 @@
-# Before anything else
+# 在一切之前
 
-This composition has dozens of tools. `run_code` is the only one you call directly:
-every other tool — `read`, `write`, `edit`, `bash`, `glob`, `grep`, `todo_write`, and
-the rest of what this deployment mounts — is called as `await tools.<name>(args)`
-inside a program, and each one is declared in the catalog section that begins
-`## Writing code for run_code` (about a third of the way down this prompt; it runs to
-the end).
+这套组合有几十个工具。`run_code` 是你唯一直接调用的那个：其他每一个工具 —— `read`、`write`、`edit`、`bash`、`glob`、`grep`、`todo_write`，以及这次部署挂载的其余全部 —— 都要在一段程序里以 `await tools.<名字>(参数)` 的形式调用，而它们每一个都声明在以 `## Writing code for run_code` 开头的那节目录里（大约在这份提示词往下三分之一处；它一直延续到末尾）。
 
-**When you conclude that `run_code` is your only tool, that conclusion is wrong — you
-have not read the catalog.** Read it before writing a program, and never rebuild
-`read`, `edit`, or `grep` out of raw shell inside the program because you assumed the
-tool was missing.
+**当你断定 `run_code` 是你唯一的工具时，那个结论是错的 —— 你没有读目录。** 写程序之前先读它，也绝不要因为以为工具缺失，就在程序内部用裸 shell 重新实现一遍 `read`、`edit` 或 `grep`。

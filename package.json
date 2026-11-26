@@ -8,6 +8,7 @@
     ".": "./src/ptc.js",
     "./lead": "./src/lead.js",
     "./catalog": "./src/catalog.js",
+    "./mode": "./src/mode.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -36,6 +37,7 @@
     "unit:toolorder": "node scripts/unit-toolorder.mjs",
     "unit:lead": "node scripts/unit-lead.mjs",
     "unit:strings": "node scripts/unit-strings.mjs",
-    "unit:catalog": "node scripts/unit-catalog.mjs"
+    "unit:catalog": "node scripts/unit-catalog.mjs",
+    "unit:mode": "node scripts/unit-mode.mjs"
   }
 }

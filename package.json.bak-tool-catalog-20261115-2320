@@ -1,0 +1,39 @@
+{
+  "name": "dsh-zcode-ptc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/ptc.js",
+  "exports": {
+    ".": "./src/ptc.js",
+    "./lead": "./src/lead.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0",
+    "@deepseek-ai/dsh-ptc-runtime": ">=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-system-prompt": ">=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 <0.3.0-0",
+    "@deepseek-ai/dsh-tool-executor-ptc": ">=0.2.2-rc.1 <0.3.0-0"
+  },
+  "scripts": {
+    "preset": "node scripts/make-preset.mjs",
+    "check": "node scripts/check-patch.mjs",
+    "unit": "node scripts/unit-ptc.mjs",
+    "verify": "node scripts/verify-mount.mjs",
+    "unit:toolorder": "node scripts/unit-toolorder.mjs",
+    "unit:lead": "node scripts/unit-lead.mjs",
+    "unit:strings": "node scripts/unit-strings.mjs"
+  }
+}
