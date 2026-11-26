@@ -105,6 +105,16 @@ check('every reference to the catalog heading keeps its English spelling',
 // that outlives its deadline loses everything it printed. Losing the section would leave
 // the model budgeting by sleeping, which is the exact behaviour it forbids.
 const budgetSection = composePersona().match(/## 时间预算\n([\s\S]*?)(?=\n## )/)?.[1] ?? ''
+// PTC leaves the model one call surface, so an asking rule that names the tool but never
+// shows the call form reads as advice to write a question in prose — which only reaches
+// the user if the turn ends there, and cannot block for an answer.
+const askSection = composePersona().match(/^# 向用户提问$\n([\s\S]*?)(?=^# )/m)?.[1] ?? ''
+check('the PTC persona routes ask_user_question through run_code',
+  /`ask_user_question`/.test(askSection)
+    && /`run_code`/.test(askSection)
+    && /tools\.ask_user_question/.test(askSection)
+    && /阻塞到用户回答/.test(askSection),
+  askSection === '' ? 'ask section absent' : `ask section ${askSection.length} chars`)
 check('the persona states the run_code time budget and what a deadline failure costs',
   /timeoutMs/.test(budgetSection)
     && /绝不要睡过截止时间/.test(budgetSection)
