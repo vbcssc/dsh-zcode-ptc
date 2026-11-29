@@ -1,2 +1,5 @@
 node_modules
 scripts/.verify-home
+
+# 提交信息临时文件
+msg.txt
