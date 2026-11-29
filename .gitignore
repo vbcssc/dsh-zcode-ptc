@@ -3,3 +3,6 @@ scripts/.verify-home
 
 # 提交信息临时文件
 msg.txt
+
+# 提交信息临时文件（msg.txt / msg2.txt 等）
+msg*.txt
