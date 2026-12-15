@@ -19,13 +19,10 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 import { Context } from '@deepseek-ai/cordis'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { PtcRuntime as PtcRuntimeBase } from '@deepseek-ai/dsh-ptc-runtime'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import Tools from '@deepseek-ai/dsh-tools'
-
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
-import { SECTION_NAME, SECTION_TEXT, apply as applyLead } from '../src/lead.js'
+import * as PtcRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
+import { SECTION_NAME, SECTION_ORDER, SECTION_TEXT, apply as applyLead } from '../src/lead.js'
 
 /** Resolve a package specifier from this project. */
 function requireResolve(specifier) {
@@ -79,11 +76,9 @@ function stubRuntime() {
  */
 async function harness({ ptc }) {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(Tools, {})
+  await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(stubRuntime(), {})
-  await ctx.plugin(NativeExecutor)
-  ctx.tools.register({
+  ctx.get('tools').register({
     name: 'bash',
     description: 'Run a shell command.',
     parameters: {},
@@ -105,7 +100,7 @@ async function harness({ ptc }) {
       text: PERSONA,
     }))
   }, { inject: ['systemPrompt'] }))
-  if (ptc) await preset.ctx.plugin(PtcExecutor)
+  if (ptc) await preset.ctx.plugin(PtcRegistry)
   const lead = await preset.ctx.plugin(Object.assign(applyLead, { inject: ['systemPrompt', 'tools'] }))
   return { ctx, key: scopeOf(preset.ctx), lead }
 }
@@ -117,7 +112,7 @@ function order(assembly) {
 
 await test('lead renders before the persona under ptc', async () => {
   const { ctx, key } = await harness({ ptc: true })
-  const assembly = await ctx.systemPrompt.assemble({ scope: key })
+  const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
   const names = order(assembly)
   const lead = names.indexOf(SECTION_NAME)
   const persona = names.indexOf('deployment:persona-prefix')
@@ -126,16 +121,15 @@ await test('lead renders before the persona under ptc', async () => {
   assert.ok(lead < persona, `lead must precede the persona; got ${names.join(' > ')}`)
 })
 
-await test('lead also precedes the shipped ptc-only rule, so one frame covers both', async () => {
-  const { ctx, key } = await harness({ ptc: true })
-  const names = order(await ctx.systemPrompt.assemble({ scope: key }))
-  assert.ok(names.indexOf(SECTION_NAME) < names.indexOf('tools:ptc-only'),
-    `lead must precede tools:ptc-only; got ${names.join(' > ')}`)
+await test('lead is placed ahead of the PTC-only slot, so one frame covers both', async () => {
+  const { ctx } = await harness({ ptc: true })
+  const ptcOnlyOrder = ctx.get('systemPrompt').getSectionOrder('PTC_ONLY')
+  assert.ok(SECTION_ORDER < ptcOnlyOrder, `lead order ${SECTION_ORDER} must precede PTC_ONLY ${ptcOnlyOrder}`)
 })
 
 await test('lead renders the full text under ptc', async () => {
   const { ctx, key } = await harness({ ptc: true })
-  const assembly = await ctx.systemPrompt.assemble({ scope: key })
+  const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
   const section = assembly.sections.find(entry => entry.name === SECTION_NAME)
   assert.equal(section?.text, SECTION_TEXT)
 })
@@ -143,7 +137,7 @@ await test('lead renders the full text under ptc', async () => {
 await test('lead renders empty for a native scope', async () => {
   // The persona is present and the tools are native: same process, no PTC row.
   const { ctx, key } = await harness({ ptc: false })
-  const assembly = await ctx.systemPrompt.assemble({ scope: key })
+  const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
   const section = assembly.sections.find(entry => entry.name === SECTION_NAME)
   assert.ok(section === undefined || section.text === '',
     `native scope must not receive the lead; got ${JSON.stringify(section?.text)}`)
@@ -151,17 +145,17 @@ await test('lead renders empty for a native scope', async () => {
 
 await test('lead interpolates nothing, so braces in tool names survive', async () => {
   const { ctx, key } = await harness({ ptc: true })
-  const section = (await ctx.systemPrompt.assemble({ scope: key }))
+  const section = (await ctx.get('systemPrompt').assemble({ scope: key }))
     .sections.find(entry => entry.name === SECTION_NAME)
   assert.ok(!section.text.includes('{{'), 'lead text must not contain a variable reference')
 })
 
 await test('disposing the row removes the lead', async () => {
   const { ctx, key, lead } = await harness({ ptc: true })
-  const before = order(await ctx.systemPrompt.assemble({ scope: key }))
+  const before = order(await ctx.get('systemPrompt').assemble({ scope: key }))
   assert.ok(before.includes(SECTION_NAME), 'lead should render before disposal')
   await lead.dispose()
-  const after = order(await ctx.systemPrompt.assemble({ scope: key }))
+  const after = order(await ctx.get('systemPrompt').assemble({ scope: key }))
   assert.ok(!after.includes(SECTION_NAME), `lead must not survive disposal; got ${after.join(', ')}`)
 })
 

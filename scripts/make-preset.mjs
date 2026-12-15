@@ -73,20 +73,15 @@ export const PRESET = {
 /**
  * The rows this bundle adds after zcode's own.
  *
- * `tool-executor-ptc` is what makes this preset PTC. DSH 0.2.2 replaced
- * `tools.presentAs(mode)` with a per-scope executor provider: the presentation is
- * selected by mounting the harness executor row in this preset's own child list,
- * while `@deepseek-ai/dsh-bundle-base` declares the same row `disabled: true` for
- * every scope that does not. Appended after the tool rows so everything it
- * presents is registered first.
+ * `zcode-ptc-catalog` mounts the PTC registry as this preset's root: 0.3 selects the
+ * presentation through a root registry (`PtcToolRegistry.mountRoot()`), and the base
+ * bundle leaves the shared PTC row disabled for scopes that do not opt in. Owning the
+ * registry here is also what lets the catalog read the exact bindings the SDK section
+ * declares.
  *
- * `zcode-ptc-lead` follows it: the lead decides whether to render by asking
- * whether `run_code` is visible in the calling scope, so the presentation must
- * already be in place when it is mounted.
- *
- * `zcode-ptc-catalog` follows both: it renders the tool count and the first names
- * immediately after the executor's own one-line pointer, so the sentence and the
- * catalog it refers to are adjacent instead of tens of thousands of characters apart.
+ * `zcode-ptc-lead` follows it: the lead decides whether to render by asking whether
+ * `run_code` is a direct entry of the selected root, so the registry must already be in
+ * place when the assembly runs.
  *
  * No Team prompt text is appended here. `dsh-agent-team-tools` owns the formation and
  * briefing sections, and a second copy in this preset would be one more place for the
@@ -95,8 +90,6 @@ export const PRESET = {
  */
 export function ptcRows() {
   return [
-    '          - id: tool-executor-ptc',
-    "            name: '@deepseek-ai/dsh-tool-executor-ptc'",
     '          - id: zcode-ptc-lead',
     "            name: 'dsh-zcode-ptc/lead'",
     '          - id: zcode-ptc-catalog',

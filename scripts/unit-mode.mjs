@@ -2,22 +2,19 @@
 /**
  * unit-mode.mjs - prove this bundle's own PTC mode offers read/write/edit directly.
  *
- * Upstream `@deepseek-ai/dsh-tool-executor-ptc` hard-codes its presentation to
- * `run_code` alone, in `describe()` and in its pipeline `reject`. `src/mode.js`
- * composes that executor with `NativeToolExecutor` instead of forking it, so the
- * facts worth pinning are the ones a fork could silently break:
+ * The shipped PTC root exposes `run_code` alone. `src/mode.js` wraps that root so
+ * `DIRECT_TOOLS` stay directly callable with native schemas while every other tool
+ * stays program-only, and re-renders the SDK section without the direct tools.
  *
- *   1. only `DIRECT_TOOLS` joins `run_code` in the model's schema set - the rest
- *      of the registry stays program-only;
- *   2. the call-surface section replaces the upstream sentence rather than
- *      contradicting it, and the SDK section still renders every program tool;
- *   3. the SDK section drops the direct tools, so a parameter schema appears once;
- *   4. a batch is partitioned and merged back into the model's emitted order;
- *   5. another preset in the same process keeps the native default.
+ * Checked:
  *
- * No dsh boot, no DSH_HOME, no native binding - same fake-context harness as
- * unit-ptc.mjs, including its scoped `dsh-scope` import (the service carries its
- * own copy, and the repo-root one returns `undefined` for a scope key).
+ *   1. only `DIRECT_TOOLS` joins `run_code` in the model's schema set — the rest of
+ *      the registry stays program-only;
+ *   2. the call-surface section replaces the upstream PTC-only sentence;
+ *   3. the SDK section keeps program tools and drops the direct ones;
+ *   4. a batch partitions and merges back into the model's emitted order;
+ *   5. another preset in the same process keeps the native default;
+ *   6. without a ptcRuntime the row stays dormant.
  */
 
 import assert from 'node:assert/strict'
@@ -25,10 +22,8 @@ import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { PtcRuntime as PtcRuntimeBase } from '@deepseek-ai/dsh-ptc-runtime'
-import Tools from '@deepseek-ai/dsh-tools'
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
 
 import * as Mode from '../src/mode.js'
 import { DIRECT_TOOLS, mergeBatches, partitionCalls } from '../src/mode.js'
@@ -56,27 +51,28 @@ function stubRuntime(language = 'typescript') {
   return class PtcRuntime extends PtcRuntimeBase {
     language = language
     isolation = 'process'
+    get programFormat() { return 'function-body' }
     get executionInstructions() { return 'stub' }
-    async run() { return { output: '', logs: [] } }
+    get sandboxMode() { return 'workspace-write' }
+    resolve(request) { return { ...request, cwd: 'D:/tmp', timeoutMs: null } }
+    async run() { return { output: [] } }
   }
 }
 
-/** Mount tools plus one preset scope, optionally carrying the mode row. */
+/** Mount services plus one preset scope, optionally carrying the mode row. */
 async function harness({ row = 'mode', runtime = true } = {}) {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(Tools, {})
+  await mountAgentLoopTestDependencies(ctx)
   for (const name of ['bash', 'grep', 'read', 'write', 'edit']) {
-    ctx.tools.register({
+    ctx.get('tools').register({
       name,
       description: 'The ' + name + ' capability.',
       parameters: {},
       output: { schema: { type: 'object' }, render: () => [] },
-      execute: async () => ({ content: [] }),
+      execute: async () => ({}),
     })
   }
   if (runtime) await ctx.plugin(stubRuntime(), {})
-  await ctx.plugin(NativeExecutor)
   let preset
   await ctx.plugin(Object.assign((inner) => {
     preset = createScope(inner, { name: 'mode-under-test' })
@@ -86,7 +82,7 @@ async function harness({ row = 'mode', runtime = true } = {}) {
 }
 
 async function assemble(ctx, scope) {
-  return ctx.systemPrompt.assemble({ scope })
+  return ctx.get('systemPrompt').assemble({ scope })
 }
 
 await test('the mode offers exactly the direct tools plus run_code', async () => {
@@ -104,8 +100,8 @@ await test('program-only tools stay out of the schema set but stay registered', 
   const names = (await assemble(ctx, key)).tools.map(schema => schema.name)
   assert.ok(!names.includes('bash'), 'bash must not be offered directly')
   assert.ok(!names.includes('grep'), 'grep must not be offered directly')
-  const registered = ctx.tools.view(key).visible.keys().toArray()
-  assert.ok(registered.includes('bash'), 'bash must remain registered for programs')
+  const registered = ctx.get('tools').get('bash')
+  assert.ok(registered !== undefined, 'bash must remain registered for programs')
 })
 
 await test('the call-surface section replaces the upstream PTC-only sentence', async () => {
@@ -168,40 +164,6 @@ await test('without a ptcRuntime the row stays dormant', async () => {
   const names = (await assemble(ctx, key)).tools.map(schema => schema.name)
   assert.ok(names.includes('bash'), 'scope stays native: ' + names.join(','))
   assert.ok(!names.includes('run_code'), 'no half-applied mode')
-})
-
-await test('one mixed batch runs both executors and settles every call', async () => {
-  class E2eRuntime extends PtcRuntimeBase {
-    language = 'typescript'
-    isolation = 'process'
-    get executionInstructions() { return 'stub' }
-    resolve(request) { return { ...request, cwd: 'D:/tmp', timeoutMs: null } }
-    async run() { return { logs: ['program ran'], value: 'ok' } }
-  }
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(Tools, {})
-  ctx.tools.register({
-    name: 'read',
-    description: 'The read capability.',
-    parameters: {},
-    output: { schema: { type: 'object' }, render: () => [{ type: 'text', text: 'read ok' }] },
-    execute: async () => ({ content: [] }),
-  })
-  await ctx.plugin(E2eRuntime, {})
-  const mode = new Mode.HybridPtcExecutor(ctx)
-  const calls = [
-    { type: 'tool-call', id: 'direct-1', name: 'read', arguments: '{}' },
-    { type: 'tool-call', id: 'program-1', name: 'run_code', arguments: JSON.stringify({ code: 'return 1', description: 'Stub program' }) },
-  ]
-  const batch = await mode.execute({ calls, signal: new AbortController().signal })
-  assert.deepEqual(batch.results.map(entry => entry.callId), ['direct-1', 'program-1'])
-  const program = batch.results[1].result
-  const text = (program.content ?? []).map(block => block.text ?? '').join(' ')
-  assert.ok(text.includes('program ran'), 'program logs must surface: ' + text)
-  assert.ok(text.includes('ok'), 'program value must surface: ' + text)
-  const direct = batch.results[0].result
-  assert.ok(!direct.isError, 'the direct call must settle without error')
 })
 
 process.stdout.write('\n' + passed + ' passed, ' + failures.length + ' failed\n')

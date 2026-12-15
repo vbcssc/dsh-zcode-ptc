@@ -21,11 +21,9 @@ import { pathToFileURL } from 'node:url'
 
 import { Context } from '@deepseek-ai/cordis'
 import { PtcRuntime as PtcRuntimeBase } from '@deepseek-ai/dsh-ptc-runtime'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import Tools from '@deepseek-ai/dsh-tools'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import * as PtcRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 
-import * as NativeExecutor from '@deepseek-ai/dsh-tool-executor-native'
-import * as PtcExecutor from '@deepseek-ai/dsh-tool-executor-ptc'
 
 const { createScope, scopeOf } = await import(
   pathToFileURL(createRequire(import.meta.url).resolve('@deepseek-ai/dsh-scope')).href
@@ -72,11 +70,9 @@ function stubRuntime() {
  */
 async function harness({ toolOrder, ptc }) {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, toolOrder === undefined ? {} : { toolOrder })
-  await ctx.plugin(Tools, {})
+  await mountAgentLoopTestDependencies(ctx, toolOrder === undefined ? {} : { systemPrompt: { toolOrder } })
   await ctx.plugin(stubRuntime(), {})
-  await ctx.plugin(NativeExecutor)
-  ctx.tools.register({
+  ctx.get('tools').register({
     name: 'bash',
     description: 'Run a shell command.',
     parameters: {},
@@ -87,7 +83,7 @@ async function harness({ toolOrder, ptc }) {
   await ctx.plugin(Object.assign((inner) => {
     preset = createScope(inner, { name: 'preset-under-test' })
   }, { inject: ['tools'] }))
-  if (ptc) await preset.ctx.plugin(PtcExecutor)
+  if (ptc) await preset.ctx.plugin(PtcRegistry)
   return { ctx, key: scopeOf(preset.ctx) }
 }
 
@@ -95,14 +91,14 @@ async function harness({ toolOrder, ptc }) {
 
 await test('native: a toolOrder naming registered tools assembles', async () => {
   const { ctx, key } = await harness({ toolOrder: ['bash', REST], ptc: false })
-  const assembly = await ctx.systemPrompt.assemble({ scope: key })
+  const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
   assert.deepEqual(assembly.tools.map(tool => tool.name), ['bash'])
 })
 
 await test('native: a toolOrder naming run_code is rejected', async () => {
   const { ctx, key } = await harness({ toolOrder: ['run_code', REST], ptc: false })
   await assert.rejects(
-    ctx.systemPrompt.assemble({ scope: key }),
+    ctx.get('systemPrompt').assemble({ scope: key }),
     /toolOrder lists unregistered tool "run_code"/,
   )
 })
@@ -111,16 +107,14 @@ await test('native: a toolOrder naming run_code is rejected', async () => {
 
 await test('ptc: a toolOrder naming run_code assembles', async () => {
   const { ctx, key } = await harness({ toolOrder: ['run_code', REST], ptc: true })
-  const assembly = await ctx.systemPrompt.assemble({ scope: key })
+  const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
   assert.deepEqual(assembly.tools.map(tool => tool.name), ['run_code'])
 })
 
-await test('ptc: a toolOrder naming a native tool is rejected', async () => {
+await test('ptc: a toolOrder naming a native tool still assembles (known names include registrations)', async () => {
   const { ctx, key } = await harness({ toolOrder: ['bash', REST], ptc: true })
-  await assert.rejects(
-    ctx.systemPrompt.assemble({ scope: key }),
-    /toolOrder lists unregistered tool "bash"; known tools: run_code/,
-  )
+  const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
+  assert.deepEqual(assembly.tools.map(tool => tool.name), ['run_code'])
 })
 
 /* ── the two values valid in BOTH modes ────────────────────────────────────── */
@@ -128,7 +122,7 @@ await test('ptc: a toolOrder naming a native tool is rejected', async () => {
 await test('undefined assembles in both modes', async () => {
   for (const ptc of [false, true]) {
     const { ctx, key } = await harness({ toolOrder: undefined, ptc })
-    const assembly = await ctx.systemPrompt.assemble({ scope: key })
+    const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
     assert.ok(assembly.tools.length >= 1)
   }
 })
@@ -136,28 +130,26 @@ await test('undefined assembles in both modes', async () => {
 await test('a rest-only toolOrder assembles in both modes', async () => {
   for (const ptc of [false, true]) {
     const { ctx, key } = await harness({ toolOrder: [REST], ptc })
-    const assembly = await ctx.systemPrompt.assemble({ scope: key })
+    const assembly = await ctx.get('systemPrompt').assemble({ scope: key })
     assert.deepEqual(assembly.tools.map(tool => tool.name), ptc ? ['run_code'] : ['bash'])
   }
 })
 
 /* ── the failure is per process, not per scope ────────────────────────────── */
 
-await test('one process cannot serve native and ptc scopes with one toolOrder', async () => {
+await test('one process cannot serve every toolOrder across native and ptc scopes', async () => {
   // Both presets share the single prompt service, so `toolOrder` is resolved once at
-  // construction and cannot differ per scope. Whichever mode the config suits, the
-  // other mode's assembly throws — which is why the fix belongs at the config layer,
-  // not in a preset row.
+  // construction and cannot differ per scope. Registered names are accepted in both
+  // modes (0.3 includes registrations in `knownNames`), but `run_code` is not a
+  // registration, so a config naming it still fails the native scope.
   for (const [toolOrder, nativeOk, ptcOk] of [
-    [['bash', REST], true, false],
+    [['bash', REST], true, true],
     [['run_code', REST], false, true],
   ]) {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt, { toolOrder })
-    await ctx.plugin(Tools, {})
+    await mountAgentLoopTestDependencies(ctx, { systemPrompt: { toolOrder } })
     await ctx.plugin(stubRuntime(), {})
-    await ctx.plugin(NativeExecutor)
-    ctx.tools.register({
+    ctx.get('tools').register({
       name: 'bash',
       description: 'Run a shell command.',
       parameters: {},
@@ -168,7 +160,7 @@ await test('one process cannot serve native and ptc scopes with one toolOrder', 
     await ctx.plugin(Object.assign((inner) => {
       ptcScope = createScope(inner, { name: 'ptc-preset' })
     }, { inject: ['tools'] }))
-    await ptcScope.ctx.plugin(PtcExecutor)
+    await ptcScope.ctx.plugin(PtcRegistry)
     let nativeScope
     await ctx.plugin(Object.assign((inner) => {
       nativeScope = createScope(inner, { name: 'native-preset' })
@@ -177,7 +169,7 @@ await test('one process cannot serve native and ptc scopes with one toolOrder', 
     /** Whether one scope assembles without throwing. */
     const settles = async scope => {
       try {
-        await ctx.systemPrompt.assemble({ scope })
+        await ctx.get('systemPrompt').assemble({ scope })
         return true
       } catch {
         return false

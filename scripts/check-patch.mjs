@@ -50,14 +50,16 @@ function check(label, ok) {
 
 // --- the PTC row ------------------------------------------------------------
 
-// The preset is PTC because it mounts the harness executor row. 0.2.2 selects the
-// presentation per scope through the executor provider; the base bundle declares the
-// same row `disabled: true`, so a preset-level row is the whole switch.
-check('the preset mounts the harness PTC executor',
-  patch.includes("          - id: tool-executor-ptc\n            name: '@deepseek-ai/dsh-tool-executor-ptc'\n"))
-check('the PTC executor row is not gated off',
-  !/^ {10}- id: tool-executor-ptc\n {12}name: [^\n]*\n {12}disabled: true$/m.test(patch))
-// `src/ptc.js` is a no-op since 0.2.2 moved selection to the executor row; mounting
+// The preset is PTC because it mounts this bundle's registry row, which owns a
+// PtcToolRegistry root for the preset scope (0.3 selects the presentation through a
+// root registry rather than a per-scope executor provider). The base bundle declares
+// the shared PTC row `disabled: true`, so no upstream executor row is mounted here.
+check('the legacy executor row is not mounted',
+  !patch.includes('@deepseek-ai/dsh-tool-executor-ptc'))
+check('the catalog row owns the PTC registry and is not gated off',
+  patch.includes("          - id: zcode-ptc-catalog\n            name: 'dsh-zcode-ptc/catalog'\n")
+  && !/^ {10}- id: zcode-ptc-catalog\n {12}name: [^\n]*\n {12}disabled: true$/m.test(patch))
+// `src/ptc.js` is a no-op since the registry row owns the presentation; mounting
 // it would suggest the preset still declares a presentation of its own.
 check('the no-op plugin row is not mounted', !patch.includes("name: 'dsh-zcode-ptc'"))
 
@@ -85,7 +87,7 @@ check('the tool-catalog pointer row is mounted by this preset',
   && patch.includes("            name: 'dsh-zcode-ptc/catalog'\n"))
 check('the catalog subpath resolves to the module that reads the registry',
   manifest.exports['./catalog'] === './src/catalog.js'
-  && readFileSync(join(ROOT, 'src', 'catalog.js'), 'utf8').includes('ctx.tools.definitions('))
+  && readFileSync(join(ROOT, 'src', 'catalog.js'), 'utf8').includes('registry.bindings('))
 check('the persona opens with the catalog head, ahead of zcode\'s prose',
   composePersona().startsWith('# 在一切之前')
   && composePersona().indexOf('# 在一切之前')

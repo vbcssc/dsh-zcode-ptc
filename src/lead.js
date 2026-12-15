@@ -54,12 +54,10 @@ Two things the SDK section settles, so do not guess them: which argument fields 
 /**
  * Register the lead section for the mounting context's scope.
  *
- * The section renders only where PTC is the effective presentation. DSH 0.2.2
- * moved the `run_code` transport out of the tool registry and onto the selected
- * executor, so the older probe (`view()` contains `run_code`) no longer reports
- * it. The selected executor's `describe()` result is the authoritative answer:
- * the PTC executor advertises exactly `run_code`, the native executor advertises
- * the registered tool names.
+ * The section renders only where PTC is the effective presentation. In 0.3 the
+ * selected root registry owns the presentation: the native root exposes every registered
+ * tool, while a PTC root exposes only its `run_code` entry and binds the rest inside
+ * programs. Listing the root's entries is therefore the authoritative probe.
  * @param ctx - the plugin context; its scope decides which presets are affected.
  */
 export function apply(ctx) {
@@ -74,21 +72,19 @@ export function apply(ctx) {
 }
 
 /**
- * Whether the scope's selected executor presents tools through `run_code`.
+ * Whether the scope's selected root presents tools through `run_code`.
  *
- * Fails closed: an unselected executor means this preset's PTC mount has not
- * activated, and a section claiming a convention the deployment is not using
- * would be worse than no section.
- * @param tools - the tools registry to read the scope's executor from.
+ * Fails closed: an unselected root means this preset's PTC mount has not activated, and
+ * a section claiming a convention the deployment is not using would be worse than no
+ * section.
+ * @param tools - the tools registry to read the scope's selected root from.
  * @param scope - viewing scope, or `undefined` for the deployment default.
- * @returns whether `run_code` is the only directly callable tool.
+ * @returns whether the root's directly callable entries include `run_code`.
  */
 function presentsThroughRunCode(tools, scope) {
-  let executor
   try {
-    executor = tools.selectExecutor(scope)
+    return tools.getAll(scope).some((tool) => tool.name === 'run_code')
   } catch {
     return false
   }
-  return executor.describe([]).knownNames?.includes('run_code') === true
 }

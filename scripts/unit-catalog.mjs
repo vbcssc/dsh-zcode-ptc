@@ -15,11 +15,37 @@
  */
 
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { PtcRuntime as PtcRuntimeBase } from '@deepseek-ai/dsh-ptc-runtime'
 
 import * as Catalog from '../src/catalog.js'
+
+/** Resolve a package specifier from this project. */
+function requireResolve(specifier) {
+  return createRequire(import.meta.url).resolve(specifier)
+}
+
+/** Resolve the `dsh-scope` instance the tools service itself uses. */
+const fromTools = createRequire(requireResolve('@deepseek-ai/dsh-tools'))
+const { createScope, scopeOf } = await import(
+  pathToFileURL(fromTools.resolve('@deepseek-ai/dsh-scope')).href
+)
+
+/** A stub PTC runtime: the registry only asks for its language and program format. */
+function stubRuntime() {
+  return class PtcRuntime extends PtcRuntimeBase {
+    language = 'typescript'
+    isolation = 'process'
+    get programFormat() { return 'function-body' }
+    get executionInstructions() { return 'stub' }
+    get sandboxMode() { return 'workspace-write' }
+    async run() { return { output: '', logs: [] } }
+  }
+}
 
 let passed = 0
 const failures = []
@@ -67,38 +93,57 @@ await test('an empty declaration list is reported instead of promised away', () 
   assert.match(text, /report that the deployment mounted none/)
 })
 
-await test('the section lands right after the executor pointer and before the prose', async () => {
+/** Mount the PTC catalog row inside a preset scope with the named tools registered. */
+async function harness(names) {
   const ctx = new Context()
-  ctx.provide('tools', { definitions: () => NAMES.map((name) => ({ name })) })
-  await ctx.plugin(SystemPrompt, {})
-  const prompt = ctx.get('systemPrompt')
-  // The executor's own line and the first per-tool prose section, at the real orders.
-  prompt.section({ name: 'tools:ptc-only', order: 800, interpolate: false, text: 'run_code is the only tool you can call directly.' })
-  prompt.section({ name: 'tool:bash', order: 1000, interpolate: false, text: 'bash prose' })
-  await ctx.plugin(Catalog, {})
-  const assembly = await prompt.assemble({})
-  const names = assembly.sections.map((section) => section.name)
-  const at = names.indexOf(Catalog.SECTION)
+  await mountAgentLoopTestDependencies(ctx)
+  await ctx.plugin(stubRuntime(), {})
+  const tools = ctx.get('tools')
+  for (const name of names) {
+    tools.register({
+      name,
+      description: 'The ' + name + ' capability.',
+      parameters: {},
+      output: { schema: { type: 'object' }, render: () => [] },
+      execute: async () => ({}),
+    })
+  }
+  let preset
+  await ctx.plugin(Object.assign((inner) => {
+    preset = createScope(inner, { name: 'catalog-under-test' })
+  }, { inject: ['tools'] }))
+  // A per-tool prose section after the catalog, to prove the pointer stays ahead of it.
+  await preset.ctx.plugin(Object.assign((inner) => {
+    inner.effect(() => inner.systemPrompt.section({
+      name: 'tool:bash',
+      order: inner.systemPrompt.getSectionOrder('TOOL_BASH'),
+      interpolate: false,
+      text: 'bash prose',
+    }))
+  }, { inject: ['systemPrompt'] }))
+  await preset.ctx.plugin(Catalog)
+  return { ctx, prompt: ctx.get('systemPrompt'), key: scopeOf(preset.ctx) }
+}
+
+await test('the section lands right after the executor pointer and before the prose', async () => {
+  const { prompt, key } = await harness(NAMES)
+  const assembly = await prompt.assemble({ scope: key })
+  const sections = assembly.sections
+  const at = sections.findIndex((section) => section.name === Catalog.SECTION)
   assert.notEqual(at, -1, 'the pointer section must be registered')
-  assert.equal(names[at - 1], 'tools:ptc-only', 'it must follow the sentence it answers')
-  assert.equal(names[at + 1], 'tool:bash', 'and stay ahead of the per-tool prose')
-  assert.match(assembly.sections[at].text, /declares 7 tools/)
+  const catalog = sections[at]
+  assert.equal(catalog.order, prompt.getSectionOrder('PTC_ONLY') + 10, 'it must follow the ptc-only slot')
+  assert.ok(sections[at + 1]?.name === 'tool:bash', 'and stay ahead of the per-tool prose')
+  assert.match(catalog.text, /declares 7 tools/)
+  for (const name of NAMES) assert.ok(catalog.text.includes(name), 'pointer omits ' + name)
 })
 
 await test('the order is derived from the harness table, not from what was registered', async () => {
-  const ctx = new Context()
-  ctx.provide('tools', { definitions: () => [] })
-  await ctx.plugin(SystemPrompt, {})
-  const prompt = ctx.get('systemPrompt')
-  // Registered out of order, and neither at 800/1000: the pointer must still come from
-  // the harness constants, so a renumbered section table moves the row with it.
-  prompt.section({ name: 'tools:ptc-only', order: prompt.getSectionOrder('PTC_ONLY'), interpolate: false, text: 'pointer' })
-  prompt.section({ name: 'tool:bash', order: prompt.getSectionOrder('TOOL_BASH'), interpolate: false, text: 'bash prose' })
-  await ctx.plugin(Catalog, {})
-  const assembly = await prompt.assemble({})
-  const names = assembly.sections.map((section) => section.name)
-  assert.equal(names.indexOf(Catalog.SECTION), names.indexOf('tools:ptc-only') + 1)
-  assert.ok(names.indexOf(Catalog.SECTION) < names.indexOf('tool:bash'))
+  const { prompt, key } = await harness([])
+  const assembly = await prompt.assemble({ scope: key })
+  const catalog = assembly.sections.find((section) => section.name === Catalog.SECTION)
+  assert.equal(catalog?.order, prompt.getSectionOrder('PTC_ONLY') + 10)
+  assert.match(catalog.text, /declares no tools/)
 })
 
 process.stdout.write('\n' + passed + ' passed, ' + failures.length + ' failed\n')

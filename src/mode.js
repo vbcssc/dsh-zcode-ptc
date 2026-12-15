@@ -1,35 +1,18 @@
 /**
- * `zcode-ptc/mode` — this bundle's own PTC mode instead of upstream's.
+ * `zcode-ptc/mode` — this bundle's own hybrid PTC mode instead of the upstream root.
  *
- * DSH 0.2.2 selects a presentation by mounting a tool executor per scope, and
- * `@deepseek-ai/dsh-tool-executor-ptc` hard-codes that presentation to "only
- * `run_code` is callable directly". Both halves of that are visible in its
- * `describe()` (returns one schema) and its pipeline `reject` (any other
- * root call becomes `UNKNOWN_TOOL`), so no configuration reaches them.
- *
- * This row reuses the upstream executor for everything that is genuinely PTC —
- * program transport, generated SDK, nested dispatch, sandbox escalation,
- * dispatch logging, image context — and only changes the two things a mode
- * owns: which schemas the model is offered, and how a root batch is partitioned.
- * `DIRECT_TOOLS` keeps its native schema in front of the model and its calls go
- * to `NativeToolExecutor`; every other name (including `run_code` itself) goes
- * to the PTC executor. The SDK section is re-rendered without the direct tools so
- * a tool's parameter schema appears once, not twice.
- *
- * Cost of not being upstream: the upstream `sections` array cannot be reused
- * verbatim (its `tools:ptc-only` sentence would contradict the mode), and
- * `createRunCodeTool` is not exported from the package entry, so a mode that
- * wants a different TRANSPORT (tool name, argument set, result rendering) has
- * to write the `defineTool` call itself. This row deliberately does not: it
- * keeps `run_code` because the Web client special-cases that name for code
- * rendering.
+ * In 0.3 a scope selects its presentation through a root `ToolRegistry` installed by
+ * `ctx.tools.setRoot()`. The shipped PTC registry offers only `run_code` directly and
+ * binds every other tool inside programs; this row wraps that registry so `DIRECT_TOOLS`
+ * stay directly callable with their native schemas while every other tool (including
+ * `run_code`) comes from the PTC registry. The SDK section is re-rendered without the
+ * direct tools so a tool's parameter schema appears once, not twice.
  *
  * @module
  */
 
-import { projectToolSchema } from '@deepseek-ai/dsh-tools'
-import { NativeToolExecutor } from '@deepseek-ai/dsh-tool-executor-native'
-import { PtcExecutor, renderToolsSdk, renderToolsSdkPy } from '@deepseek-ai/dsh-tool-executor-ptc'
+import { projectToolSchema, RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
+import { PtcToolRegistry, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc'
 
 /** Tools the model may call without writing a program. */
 export const DIRECT_TOOLS = ['read', 'write', 'edit']
@@ -39,16 +22,11 @@ const DIRECT = new Set(DIRECT_TOOLS)
 /** The same names, quoted for prompt text. */
 const DIRECT_LIST = DIRECT_TOOLS.map(tool => '`' + tool + '`').join(', ')
 
-const SDK_RENDERERS = {
-  typescript: renderToolsSdk,
-  python: renderToolsSdkPy,
-}
-
 /** The call-surface rule; replaces upstream's "only run_code" sentence. */
 export const CALL_SURFACE_SECTION = 'zcode-ptc-call-surface'
 
 /**
- * Whether this name is answered by the native executor instead of a program.
+ * Whether this name is answered by the direct entries instead of a program.
  * @param name - the model-emitted tool name
  * @returns true for a direct-mode tool
  */
@@ -91,78 +69,55 @@ export function mergeBatches(calls, direct, program) {
   }
 }
 
-/** A PTC mode that keeps a few capabilities callable directly. */
-export class HybridPtcExecutor {
+/**
+ * A root registry that keeps `DIRECT_TOOLS` directly callable and routes every other
+ * tool through a wrapped `PtcToolRegistry` program entry.
+ */
+export class HybridPtcRegistry {
   /**
    * @param ctx - the mounting scope's context
    * @param config - forwarded PTC program limits
-   * @param maxParallel - root-call concurrency, sampled per batch
    */
-  constructor(ctx, config = {}, maxParallel = () => 10) {
-    this.ptc = new PtcExecutor(ctx, config, maxParallel)
-    this.native = new NativeToolExecutor(ctx, maxParallel)
-
-    const runtime = ctx.get('ptcRuntime')
-    if (runtime === undefined) {
+  constructor(ctx, config = {}) {
+    this.ctx = ctx
+    this.runtime = ctx.get('ptcRuntime')
+    if (this.runtime === undefined) {
       throw new Error('zcode-ptc/mode: a PTC mode needs a ctx.ptcRuntime implementation (e.g. @deepseek-ai/dsh-ptc-runtime-node)')
     }
-    const render = SDK_RENDERERS[runtime.language]
-    if (render === undefined) {
-      throw new Error(`zcode-ptc/mode: no SDK renderer for runtime language ${JSON.stringify(runtime.language)}`)
-    }
-
-    this.sections = [
-      {
-        name: CALL_SURFACE_SECTION,
-        order: ctx.systemPrompt.getSectionOrder('PTC_ONLY'),
-        interpolate: false,
-        text: `${DIRECT_LIST} are also callable directly. `
-          + 'Every other tool is reached from inside a `run_code` program as `await tools.<name>(args)`, '
-          + 'and a direct call to one of them fails.',
-      },
-      {
-        name: 'tools:sdk',
-        order: ctx.systemPrompt.getSectionOrder('TOOLS_SDK'),
-        interpolate: false,
-        text: tools => render(
-          tools
-            .filter(tool => !isDirectTool(tool.name))
-            .map(tool => ({ ...projectToolSchema(tool, false), output: tool.output.schema })),
-          runtime.programFormat,
-        ),
-      },
-    ]
+    this.ptc = new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, host: 'bound' })
+    this.source = undefined
   }
 
-  /**
-   * Offer the direct tools natively and `run_code` for everything else.
-   * @param tools - the scope's visible definitions after restrictions
-   * @returns the model-facing schema set
-   */
-  describe(tools) {
-    const direct = tools.filter(tool => isDirectTool(tool.name))
-    return {
-      schemas: [...direct.map(tool => projectToolSchema(tool, false)), ...this.ptc.describe(tools).schemas],
-      knownNames: [...direct.map(tool => tool.name), 'run_code'],
-    }
+  /** Program bindings registered directly on this root. */
+  register(tool) {
+    return this.ptc.register(tool)
   }
 
-  /**
-   * Dispatch each call to the executor that owns it.
-   *
-   * The two groups run concurrently: they settle disjoint call ids, and each
-   * executor already preserves submission order inside its own group. Results are
-   * merged back into the model's emitted order.
-   * @param input - the raw batch, cancellation, and logging step
-   * @returns one settled result per input call
-   */
-  async execute(input) {
-    const { direct, program } = partitionCalls(input.calls)
-    const [directResult, programResult] = await Promise.all([
-      direct.length === 0 ? undefined : this.native.execute({ ...input, calls: direct }),
-      program.length === 0 ? undefined : this.ptc.execute({ ...input, calls: program }),
-    ])
-    return mergeBatches(input.calls, directResult, programResult)
+  /** Bind a live source registry; the registrations view is also kept for direct tools. */
+  include(registry) {
+    this.source = registry
+    return this.ptc.include(registry)
+  }
+
+  /** Direct definitions the scope sees, in registration order. */
+  directDefinitions(scope) {
+    return (this.source?.getAll(scope) ?? []).filter(tool => isDirectTool(tool.name))
+  }
+
+  /** One direct definition the scope sees. */
+  get(name, scope, toolStep) {
+    if (isDirectTool(name)) {
+      const direct = this.source?.get(name, scope)
+      if (direct === undefined) return undefined
+      if (toolStep !== undefined && !toolStep.declares(direct)) return undefined
+      return direct
+    }
+    return this.ptc.get(name, scope, toolStep)
+  }
+
+  /** Direct entries plus the wrapped PTC `run_code` entry. */
+  getAll(scope) {
+    return [...this.directDefinitions(scope), ...this.ptc.getAll(scope)]
   }
 }
 
@@ -178,5 +133,25 @@ export const inject = ['tools', 'systemPrompt', 'ptcRuntime']
  * @param config - forwarded PTC program limits
  */
 export function apply(ctx, config) {
-  ctx.tools.setExecutor(new HybridPtcExecutor(ctx, config))
+  const registry = new HybridPtcRegistry(ctx, config)
+  ctx.tools.setRoot(registry)
+  ctx.systemPrompt.section({
+    name: CALL_SURFACE_SECTION,
+    order: ctx.systemPrompt.getSectionOrder('PTC_ONLY'),
+    interpolate: false,
+    text: `${DIRECT_LIST} are also callable directly. `
+      + 'Every other tool is reached from inside a `run_code` program as `await tools.<name>(args)`, '
+      + 'and a direct call to one of them fails.',
+  })
+  ctx.systemPrompt.section({
+    name: 'tools:sdk',
+    order: ctx.systemPrompt.getSectionOrder('TOOLS_SDK'),
+    interpolate: false,
+    text: ({ scope, toolStep }) => renderToolsSdk(
+      registry.ptc.bindings(scope, toolStep)
+        .filter(tool => !isDirectTool(tool.name))
+        .map(tool => ({ ...projectToolSchema(tool, false), output: tool.output.schema })),
+      registry.runtime.programFormat,
+    ),
+  })
 }
